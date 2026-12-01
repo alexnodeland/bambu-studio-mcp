@@ -1,6 +1,6 @@
 {
   "name": "bambu-studio-mcp",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Drive Bambu Studio on macOS from a CLI or an MCP client: open, slice, preview and send a plate, and read the printer's status. Unofficial.",
   "keywords": [
     "bambu",
