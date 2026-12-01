@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.1](https://github.com/alexnodeland/bambu-studio-mcp/compare/bambu-studio-mcp-v0.1.0...bambu-studio-mcp-v0.1.1) (2026-12-01)
+
+
+### Bug Fixes
+
+* bring Bambu Studio's window forward before reading it ([0c4216b](https://github.com/alexnodeland/bambu-studio-mcp/commit/0c4216bd5e66481bdc1823878143ce694e7c7357))
+
 ## 0.1.0 (2026-12-01)
 
 
