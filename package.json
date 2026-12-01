@@ -11,6 +11,14 @@
     "macos",
     "automation"
   ],
+  "homepage": "https://github.com/alexnodeland/bambu-studio-mcp#readme",
+  "bugs": {
+    "url": "https://github.com/alexnodeland/bambu-studio-mcp/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/alexnodeland/bambu-studio-mcp.git"
+  },
   "license": "MIT",
   "author": "Alex Nodeland",
   "type": "module",
