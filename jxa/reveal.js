@@ -35,14 +35,17 @@ function overlaps(a, b) {
 }
 
 // Shown: the window server draws it where and as large as System Events says it is (in Stage Manager's
-// strip it is a small thumbnail), and no other app's normal window lies over any part of it.
+// strip it is a small thumbnail), and no other app's window at or below its own layer lies over any part of it.
+// Any layer: a modal dialog such as "Send print job" is on layer 8, not the normal windows' 0 (found
+// 2026-12-01: matching only layer 0 called that dialog hidden). Menus, the Dock and the menu bar sit on higher
+// layers and don't count as covering it.
 function shown(pid, ax) {
   let all = serverWindows($.kCGWindowListOptionAll, 0);
   let mine = all.find(
     (w) =>
       w.pid === pid &&
       w.name === ax.name &&
-      w.layer === 0 &&
+      w.layer >= 0 &&
       w.onscreen &&
       near(w.x, ax.x) &&
       near(w.y, ax.y) &&
@@ -51,7 +54,9 @@ function shown(pid, ax) {
   );
   if (!mine) return false;
   let above = serverWindows($.kCGWindowListOptionOnScreenAboveWindow, mine.id);
-  return !above.some((w) => w.pid !== pid && w.layer === 0 && w.alpha > 0 && overlaps(w, mine));
+  return !above.some(
+    (w) => w.pid !== pid && w.layer >= 0 && w.layer <= mine.layer && w.alpha > 0 && overlaps(w, mine),
+  );
 }
 
 function axWindow(proc, name) {
