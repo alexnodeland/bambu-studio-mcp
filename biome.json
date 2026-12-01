@@ -6,13 +6,7 @@
     "useIgnoreFile": true
   },
   "files": {
-    "includes": [
-      "**",
-      "!dist",
-      "!coverage",
-      "!local",
-      "!CHANGELOG.md"
-    ]
+    "includes": ["**", "!dist", "!coverage", "!local", "!CHANGELOG.md"]
   },
   "formatter": {
     "indentStyle": "space",
@@ -36,9 +30,7 @@
   },
   "overrides": [
     {
-      "includes": [
-        "jxa/**"
-      ],
+      "includes": ["jxa/**"],
       "linter": {
         "rules": {
           "correctness": {
