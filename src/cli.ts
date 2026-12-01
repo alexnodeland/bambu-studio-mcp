@@ -1,0 +1,149 @@
+import { type ParseArgsConfig, parseArgs } from "node:util";
+import { BsmError } from "./errors.js";
+import { type ServerOptions, serveStdio } from "./mcp.js";
+import { Studio, type StudioLike } from "./studio.js";
+import type { Target } from "./types.js";
+import { VERSION } from "./version.js";
+
+export const ALLOW_UNCONFIRMED_ENV = "BAMBU_STUDIO_MCP_ALLOW_UNCONFIRMED";
+
+export const HELP = `bambu-studio-mcp ${VERSION}: drive Bambu Studio on this Mac (unofficial).
+
+Usage: bambu-studio-mcp <command> [options]
+
+  serve                     Run as an MCP server over stdio.
+  doctor                    Versions, permissions, instances and warnings.
+  instances                 Running Bambu Studio instances and their windows.
+  open <file.3mf>           Open a project and wait for its window.
+  slice                     Slice the plate (⌘R) and wait until it can be printed.
+  status                    The printer's state from the Device tab.
+  snapshot                  The printer camera's picture from the Device tab.
+  preview                   Open the Send print job dialog and read it; prints a token.
+  send --token <t>          Send the previewed job, after asking in a native dialog.
+       [--printer <name>] [--plate <name>] [--job <name>]
+       [--slot <A1> ...] [--material <PLA> ...]    what the dialog must show
+       [--yes]                                      skip the native dialog
+  cancel                    Close the Send print job dialog without sending.
+
+  --pid <n> | --project <title>   which instance, when more than one is open.
+
+Answers are JSON on stdout; screenshots are PNG paths in them. Errors are JSON on stderr,
+exit 1 (2 for usage). Sending starts a real print: only with a clear bed.`;
+
+export interface CliDeps {
+  studio: StudioLike;
+  out(text: string): void;
+  err(text: string): void;
+  serve(options: ServerOptions): Promise<unknown>;
+  /** A person allowed unconfirmed sends in the environment (BAMBU_STUDIO_MCP_ALLOW_UNCONFIRMED=1). */
+  envAllowsUnconfirmed: boolean;
+}
+
+const TARGET = { pid: { type: "string" }, project: { type: "string" } } as const;
+const SEND = {
+  ...TARGET,
+  token: { type: "string" },
+  printer: { type: "string" },
+  plate: { type: "string" },
+  job: { type: "string" },
+  slot: { type: "string", multiple: true },
+  material: { type: "string", multiple: true },
+  yes: { type: "boolean" },
+} as const;
+
+function usage(message: string): BsmError {
+  return new BsmError("USAGE", message, "bambu-studio-mcp help");
+}
+
+function parse<O extends NonNullable<ParseArgsConfig["options"]>>(args: readonly string[], options: O) {
+  try {
+    return parseArgs({ args: [...args], options, allowPositionals: true, strict: true });
+  } catch (e) {
+    throw usage((e as Error).message);
+  }
+}
+
+function toTarget(values: { pid?: string | undefined; project?: string | undefined }): Target {
+  if (values.pid !== undefined && !/^\d+$/.test(values.pid))
+    throw usage(`--pid must be a number, not "${values.pid}"`);
+  return { pid: values.pid === undefined ? undefined : Number(values.pid), project: values.project };
+}
+
+export async function main(argv: readonly string[], deps: CliDeps): Promise<number> {
+  const [command = "help", ...rest] = argv;
+  const print = (value: unknown): number => {
+    deps.out(JSON.stringify(value, null, 2));
+    return 0;
+  };
+  try {
+    switch (command) {
+      case "help":
+      case "--help":
+      case "-h":
+        deps.out(HELP);
+        return 0;
+      case "version":
+      case "--version":
+      case "-v":
+        deps.out(VERSION);
+        return 0;
+      case "serve":
+        await deps.serve({ confirm: !deps.envAllowsUnconfirmed });
+        return 0;
+      case "doctor":
+        return print(await deps.studio.doctor());
+      case "instances":
+        return print(await deps.studio.instances());
+      case "open": {
+        const file = parse(rest, {}).positionals[0];
+        if (file === undefined) throw usage("open needs the path of a .3mf");
+        return print(await deps.studio.open(file));
+      }
+      case "slice":
+      case "status":
+      case "snapshot":
+      case "preview":
+      case "cancel":
+        return print(await deps.studio[command](toTarget(parse(rest, TARGET).values)));
+      case "send": {
+        const { values } = parse(rest, SEND);
+        if (values.token === undefined) throw usage("send needs --token, from preview");
+        return print(
+          await deps.studio.send({
+            token: values.token,
+            expect: {
+              job: values.job,
+              printer: values.printer,
+              plate: values.plate,
+              slots: values.slot,
+              materials: values.material,
+            },
+            confirm: values.yes !== true,
+          }),
+        );
+      }
+      default:
+        throw usage(`unknown command "${command}"`);
+    }
+  } catch (e) {
+    if (!(e instanceof BsmError)) throw e;
+    deps.err(JSON.stringify(e.toJSON(), null, 2));
+    return e.code === "USAGE" ? 2 : 1;
+  }
+}
+
+/** The real thing: a Studio on this Mac, stdout and stderr, and stdio for the MCP server. */
+export function defaultDeps(
+  argv: readonly string[],
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): CliDeps {
+  const envAllowsUnconfirmed = env[ALLOW_UNCONFIRMED_ENV] === "1";
+  const studio = Studio.create({ allowUnconfirmed: envAllowsUnconfirmed || argv.includes("--yes") });
+  return {
+    studio,
+    out: (text) => process.stdout.write(`${text}\n`),
+    err: (text) => process.stderr.write(`${text}\n`),
+    serve: (options) => serveStdio(studio, options),
+    envAllowsUnconfirmed,
+  };
+}

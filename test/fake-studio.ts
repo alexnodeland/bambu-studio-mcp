@@ -1,0 +1,98 @@
+import type { Located, Preview, SendRequest, SendResult, StatusResult, StudioLike } from "../src/studio.js";
+import { TESTED } from "../src/studio.js";
+import type { DeviceStatus, Instance, Target } from "../src/types.js";
+
+const status: DeviceStatus = {
+  printer: "Workshop X2D",
+  state: "idle",
+  job: null,
+  stage: null,
+  percent: null,
+  layer: null,
+  remaining: null,
+  finish: null,
+  cameraCapturedAt: null,
+};
+
+/** A Studio that records what it was asked and answers fixed values, or throws `failWith` for any method. */
+export class FakeStudio implements StudioLike {
+  readonly calls: Array<{ method: string; arg: unknown }> = [];
+  failWith: unknown = null;
+
+  private note(method: string, arg?: unknown): void {
+    this.calls.push({ method, arg });
+    if (this.failWith !== null) throw this.failWith;
+  }
+
+  async doctor() {
+    this.note("doctor");
+    return {
+      macos: "27.2.1",
+      studio: { installed: true, version: "02.09.02.62" },
+      permissions: { accessibility: true, screenRecording: true },
+      instances: [],
+      tested: TESTED,
+      warnings: [],
+    };
+  }
+
+  async instances(): Promise<Instance[]> {
+    this.note("instances");
+    return [{ pid: 11, frontmost: false, windows: [{ name: "plate", x: 0, y: 0, w: 10, h: 10 }] }];
+  }
+
+  async open(file: string): Promise<Located> {
+    this.note("open", file);
+    return { pid: 11, window: { name: "plate", x: 0, y: 0, w: 10, h: 10 } };
+  }
+
+  async slice(target?: Target) {
+    this.note("slice", target);
+    return { pid: 11, window: "plate", image: "/shot/slice.png" };
+  }
+
+  async status(target?: Target): Promise<StatusResult> {
+    this.note("status", target);
+    return { pid: 11, status, image: "/shot/status.png" };
+  }
+
+  async snapshot(target?: Target) {
+    this.note("snapshot", target);
+    return { pid: 11, capturedAt: null, image: "/shot/camera.png" };
+  }
+
+  async preview(target?: Target): Promise<Preview> {
+    this.note("preview", target);
+    return {
+      token: "11-abc",
+      pid: 11,
+      image: "/shot/dialog.png",
+      dialog: {
+        job: "plate",
+        duration: "1h",
+        seconds: 3600,
+        grams: 10,
+        printer: "Workshop X2D",
+        model: null,
+        plate: null,
+        filaments: [],
+        notices: [],
+        send: null,
+      },
+    };
+  }
+
+  async send(request: SendRequest): Promise<SendResult> {
+    this.note("send", request);
+    return { result: "started", job: "plate", notices: [], status, image: "/shot/after.png" };
+  }
+
+  async cancel(target?: Target) {
+    this.note("cancel", target);
+    return { closed: true };
+  }
+
+  async base64(path: string): Promise<string> {
+    return Buffer.from(path).toString("base64");
+  }
+}

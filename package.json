@@ -1,0 +1,62 @@
+{
+  "name": "bambu-studio-mcp",
+  "version": "0.0.0",
+  "description": "Drive Bambu Studio on macOS from a CLI or an MCP client: open, slice, preview and send a plate, and read the printer's status. Unofficial.",
+  "keywords": [
+    "bambu",
+    "bambu-studio",
+    "3d-printing",
+    "mcp",
+    "model-context-protocol",
+    "macos",
+    "automation"
+  ],
+  "license": "MIT",
+  "author": "Alex Nodeland",
+  "type": "module",
+  "packageManager": "bun@1.4.3",
+  "os": [
+    "darwin"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "bin": {
+    "bambu-studio-mcp": "dist/bin.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "jxa",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "biome check .",
+    "fmt": "biome check --write .",
+    "test": "vitest run",
+    "cov": "vitest run --coverage",
+    "knip": "knip",
+    "publint": "publint --strict"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.9",
+    "@types/node": "24.19.4",
+    "@vitest/coverage-v8": "5.1.2",
+    "knip": "6.49.0",
+    "publint": "0.3.25",
+    "typescript": "7.0.2",
+    "vitest": "5.1.2"
+  }
+}

@@ -1,0 +1,95 @@
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { describe, expect, test } from "vitest";
+import { BsmError } from "../src/errors.js";
+import { createServer, type ServerOptions, serveStdio } from "../src/mcp.js";
+import { FakeStudio } from "./fake-studio.js";
+
+async function connect(studio: FakeStudio, options?: ServerOptions) {
+  const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+  const server = createServer(studio, options);
+  await server.connect(serverSide);
+  const client = new Client({ name: "test", version: "0" });
+  await client.connect(clientSide);
+  return client;
+}
+
+type Result = { content: Array<{ type: string; text?: string; data?: string }>; isError?: boolean };
+
+describe("the MCP server", () => {
+  test("offers every tool, and marks which only read and which send", async () => {
+    const { tools } = await (await connect(new FakeStudio())).listTools();
+    expect(tools.map((t) => t.name).sort()).toEqual([
+      "bambu_cancel",
+      "bambu_doctor",
+      "bambu_instances",
+      "bambu_open",
+      "bambu_preview",
+      "bambu_send",
+      "bambu_slice",
+      "bambu_snapshot",
+      "bambu_status",
+    ]);
+    const send = tools.find((t) => t.name === "bambu_send");
+    expect(send?.annotations?.destructiveHint).toBe(true);
+    expect(tools.find((t) => t.name === "bambu_status")?.annotations?.readOnlyHint).toBe(true);
+  });
+
+  test.each([
+    ["bambu_doctor", {}, "doctor", undefined, false],
+    ["bambu_instances", {}, "instances", undefined, false],
+    ["bambu_open", { file: "/p/a.3mf" }, "open", "/p/a.3mf", false],
+    ["bambu_slice", { pid: 11 }, "slice", { pid: 11 }, true],
+    ["bambu_status", { project: "plate" }, "status", { project: "plate" }, true],
+    ["bambu_snapshot", {}, "snapshot", {}, true],
+    ["bambu_preview", {}, "preview", {}, true],
+    ["bambu_cancel", {}, "cancel", {}, false],
+  ])("%s calls %s", async (tool, args, method, arg, image) => {
+    const studio = new FakeStudio();
+    const r = (await (await connect(studio)).callTool({ name: tool, arguments: args })) as Result;
+    expect(studio.calls).toEqual([{ method, arg }]);
+    expect(r.isError).toBeUndefined();
+    expect(r.content[0]?.type).toBe("text");
+    expect(r.content.some((c) => c.type === "image")).toBe(image);
+  });
+
+  test("bambu_send asks the person at the Mac unless the server was started otherwise", async () => {
+    const studio = new FakeStudio();
+    await (await connect(studio)).callTool({
+      name: "bambu_send",
+      arguments: { token: "t", expect: { slots: ["A2"] } },
+    });
+    expect(studio.calls[0]?.arg).toEqual({ token: "t", expect: { slots: ["A2"] }, confirm: true });
+    const quiet = new FakeStudio();
+    await (await connect(quiet, { confirm: false })).callTool({
+      name: "bambu_send",
+      arguments: { token: "t" },
+    });
+    expect(quiet.calls[0]?.arg).toEqual({ token: "t", expect: undefined, confirm: false });
+  });
+
+  test("answers an error as an error result, with its code", async () => {
+    const studio = new FakeStudio();
+    studio.failWith = new BsmError("NOT_READY", "busy", "wait");
+    const r = (await (await connect(studio)).callTool({ name: "bambu_status", arguments: {} })) as Result;
+    expect(r.isError).toBe(true);
+    expect(JSON.parse(r.content[0]?.text ?? "")).toEqual({
+      code: "NOT_READY",
+      message: "busy",
+      hint: "wait",
+    });
+    studio.failWith = new Error("boom");
+    const u = (await (await connect(studio)).callTool({ name: "bambu_doctor", arguments: {} })) as Result;
+    expect(JSON.parse(u.content[0]?.text ?? "")).toEqual({ code: "UNEXPECTED", message: "Error: boom" });
+  });
+
+  test("serves over any transport, and over stdio by default", async () => {
+    const [, serverSide] = InMemoryTransport.createLinkedPair();
+    const server = await serveStdio(new FakeStudio(), { confirm: true }, serverSide);
+    expect(server.isConnected()).toBe(true);
+    await server.close();
+    const stdio = await serveStdio(new FakeStudio());
+    expect(stdio.isConnected()).toBe(true);
+    await stdio.close();
+  });
+});

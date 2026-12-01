@@ -1,0 +1,2 @@
+# The toolchain, which proto installs (`proto use`) and CI installs from this same file.
+bun = "1.4.3"

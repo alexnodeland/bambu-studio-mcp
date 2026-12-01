@@ -1,0 +1,447 @@
+import { describe, expect, test } from "vitest";
+import { Studio, type StudioOptions, TESTED } from "../src/studio.js";
+import type { Instance, OcrItem } from "../src/types.js";
+import {
+  DIALOG,
+  FakeOsa,
+  FakeRunner,
+  FakeScreen,
+  fixture,
+  GREEN,
+  GREY,
+  instance,
+  item,
+  PROJECT,
+} from "./helpers.js";
+
+interface Setup {
+  instances?: Instance[] | (() => Instance[]);
+  osa?: Record<string, unknown>;
+  runner?: FakeRunner;
+  options?: Partial<StudioOptions>;
+}
+
+function setup(s: Setup = {}) {
+  const runner = s.runner ?? new FakeRunner();
+  const osa = new FakeOsa({ instances: s.instances ?? [instance(11, PROJECT)], ...s.osa });
+  const screen = new FakeScreen();
+  const studio = new Studio(runner, osa, screen, {
+    stateDir: "/state",
+    pollMs: 1_000,
+    sliceTimeoutMs: 5_000,
+    previewTtlMs: 60_000,
+    ...s.options,
+  });
+  return { runner, osa, screen, studio };
+}
+
+const strip = (...extra: OcrItem[]): OcrItem[] => [
+  item("Prepare", 0.04, 0.4),
+  item("På Device", 0.18, 0.4, 0.04, 0.2),
+  ...extra,
+];
+const printButton = item("Print plate", 0.95, 0.45, 0.04, 0.2);
+
+describe("locate", () => {
+  test("needs Bambu Studio running", async () => {
+    await expect(setup({ instances: [] }).studio.locate()).rejects.toMatchObject({
+      code: "NO_INSTANCE",
+      message: "Bambu Studio is not running",
+    });
+  });
+
+  test("needs an instance that matches", async () => {
+    await expect(setup().studio.locate({ pid: 99 })).rejects.toMatchObject({
+      code: "NO_INSTANCE",
+      message: "no Bambu Studio instance matches",
+    });
+  });
+
+  test("refuses to guess between instances", async () => {
+    const { studio } = setup({
+      instances: [instance(11, PROJECT), instance(12, { ...PROJECT, name: "other" })],
+    });
+    await expect(studio.locate()).rejects.toMatchObject({ code: "AMBIGUOUS" });
+  });
+
+  test("picks by pid or by project, and its project window", async () => {
+    const two = [instance(11, DIALOG, PROJECT), instance(12, { ...PROJECT, name: "other" })];
+    expect(await setup({ instances: two }).studio.locate({ pid: 11 })).toEqual({ pid: 11, window: PROJECT });
+    expect(await setup({ instances: two }).studio.locate({ project: "other" })).toMatchObject({ pid: 12 });
+  });
+
+  test("needs a project window, not only dialogs", async () => {
+    await expect(setup({ instances: [instance(11, DIALOG)] }).studio.locate()).rejects.toMatchObject({
+      code: "NOT_FOUND",
+    });
+  });
+});
+
+describe("open", () => {
+  test("refuses a file that isn't there", async () => {
+    await expect(setup().studio.open("/p/none.3mf")).rejects.toMatchObject({ code: "NOT_FOUND" });
+  });
+
+  test("opens it in Bambu Studio and waits for its window", async () => {
+    let calls = 0;
+    const runner = new FakeRunner({ open: "" });
+    runner.existing.add("/p/my-plate.3mf");
+    const { studio } = setup({
+      runner,
+      instances: () => (++calls < 3 ? [] : [instance(21, { ...PROJECT, name: "my-plate" })]),
+    });
+    expect(await studio.open("/p/my-plate.3mf")).toMatchObject({ pid: 21, window: { name: "my-plate" } });
+    expect(runner.calls[0]?.args).toEqual(["-a", "/Applications/BambuStudio.app", "/p/my-plate.3mf"]);
+  });
+
+  test("gives up when no window appears", async () => {
+    const runner = new FakeRunner({ open: "" });
+    runner.existing.add("/p/x.3mf");
+    await expect(setup({ runner, instances: [] }).studio.open("/p/x.3mf", 2_000)).rejects.toMatchObject({
+      code: "TIMEOUT",
+    });
+  });
+});
+
+describe("slice", () => {
+  test("presses ⌘R and waits until Print plate turns green", async () => {
+    const { studio, osa, screen } = setup({ osa: { keystroke: { ok: true } } });
+    screen.ocrQueue.push(strip(), strip(printButton), strip(printButton));
+    screen.colourQueue.push(GREY, GREEN);
+    expect(await studio.slice()).toEqual({ pid: 11, window: "plate", image: "/shot/4.png" });
+    expect(osa.named("keystroke")).toEqual([[11, "plate", "r", "command"]]);
+    expect(screen.captures[0]).toEqual({ x: PROJECT.x, y: PROJECT.y, w: PROJECT.w, h: 80 });
+    expect(screen.captures[3]).toEqual(PROJECT);
+  });
+
+  test("gives up when slicing doesn't finish", async () => {
+    const { studio, screen } = setup({
+      osa: { keystroke: { ok: true } },
+      options: { sliceTimeoutMs: 1_500 },
+    });
+    screen.ocrQueue.push(strip(), strip());
+    await expect(studio.slice()).rejects.toMatchObject({ code: "TIMEOUT" });
+  });
+});
+
+describe("status", () => {
+  test("reads the Device tab when it is showing", async () => {
+    const { studio, screen, osa } = setup();
+    screen.ocrQueue.push(fixture("device-printing"));
+    const r = await studio.status();
+    expect(r).toMatchObject({
+      pid: 11,
+      image: "/shot/1.png",
+      status: { state: "preparing", job: "pcie-box-test-plate" },
+    });
+    expect(osa.named("click")).toEqual([]);
+  });
+
+  test("clicks the Device tab's label when it isn't", async () => {
+    const { studio, screen, osa, runner } = setup({ osa: { click: { clicked: true } } });
+    screen.ocrQueue.push([item("Prepare", 0.04, 0.03)], strip(), fixture("device-printing"));
+    expect((await studio.status({ pid: 11 })).status.state).toBe("preparing");
+    const [args] = osa.named("click");
+    expect(args?.slice(0, 6)).toEqual([11, "plate", PROJECT.x, PROJECT.y, PROJECT.w, PROJECT.h]);
+    expect(args?.[6]).toBeCloseTo(PROJECT.x + 0.2 * PROJECT.w);
+    expect(args?.[7]).toBeCloseTo(PROJECT.y + 0.5 * 80);
+    expect(runner.slept).toContain(1_500);
+  });
+
+  test("needs to find that tab", async () => {
+    const { studio, screen } = setup();
+    screen.ocrQueue.push([item("Prepare", 0.04, 0.03)], [item("Prepare", 0.04, 0.4)]);
+    await expect(studio.status()).rejects.toMatchObject({ code: "NOT_FOUND" });
+  });
+});
+
+describe("snapshot", () => {
+  test("presses play on an old still, waits for the stream, and crops the camera view", async () => {
+    const { studio, screen, osa, runner } = setup({ osa: { click: { clicked: true } } });
+    screen.ocrQueue.push(fixture("device-printing"), fixture("device-printing"));
+    const r = await studio.snapshot();
+    expect(r).toEqual({ pid: 11, capturedAt: "2026-12-01 14:21:41", image: "/crop/1.png" });
+    const [click] = osa.named("click");
+    expect(click?.slice(0, 2)).toEqual([11, "plate"]);
+    expect(runner.slept).toContain(6_000);
+    const box = screen.crops[0]?.box;
+    expect(box?.x).toBeCloseTo(0.134, 2);
+    expect(box?.w).toBeGreaterThan(0.5);
+    expect(box?.h).toBeGreaterThan(0.4);
+  });
+
+  test("presses play when the live view closed itself", async () => {
+    const { studio, screen, osa } = setup({ osa: { click: { clicked: true } } });
+    const closed = [
+      item("Camera", 0.13, 0.07, 0.03, 0.01),
+      item("Temporarily closed because there is no activity", 0.15, 0.5),
+    ];
+    screen.ocrQueue.push(closed, [item("Camera", 0.13, 0.07, 0.03, 0.01), item("• Live", 0.14, 0.1)]);
+    await studio.snapshot();
+    expect(osa.named("click")).toHaveLength(1);
+  });
+
+  test("falls back to the usual layout without those panels", async () => {
+    const { studio, screen } = setup();
+    screen.ocrQueue.push([item("Camera", 0.13, 0.07, 0.03, 0.01)]);
+    await studio.snapshot();
+    expect(screen.crops[0]?.box).toEqual({
+      x: 0.13,
+      y: 0.085,
+      w: 0.66 - 0.13 - 0.01,
+      h: 0.56 - 0.085 - 0.02,
+    });
+  });
+
+  test("needs the camera view", async () => {
+    const { studio, screen } = setup();
+    screen.ocrQueue.push([item("Printing Progress", 0.13, 0.58)]);
+    await expect(studio.snapshot()).rejects.toMatchObject({ code: "NOT_FOUND" });
+  });
+});
+
+const sendOsa = {
+  keystroke: { ok: true },
+  "wait-window": (args: ReadonlyArray<string | number>) =>
+    args[2] === "appear" ? { done: true, window: DIALOG } : { done: true, window: null },
+  click: { clicked: true },
+};
+
+async function previewed(s: Setup = {}, dialogItems: OcrItem[] = fixture("send-dialog")) {
+  const t = setup({ osa: sendOsa, ...s, instances: s.instances ?? [instance(11, PROJECT, DIALOG)] });
+  t.screen.ocrQueue.push(dialogItems);
+  const preview = await t.studio.preview();
+  return { ...t, preview };
+}
+
+describe("preview", () => {
+  test("opens the dialog with ⌘⇧G, reads it and keeps it for send", async () => {
+    const { studio, osa, screen, runner } = setup({ osa: sendOsa });
+    screen.ocrQueue.push(fixture("send-dialog"));
+    const p = await studio.preview();
+    expect(osa.named("keystroke")).toEqual([[11, "plate", "g", "command,shift"]]);
+    expect(p).toMatchObject({ pid: 11, image: "/shot/1.png", dialog: { job: "pcie-box-test-plate" } });
+    expect(screen.captures[0]).toEqual({ x: DIALOG.x, y: DIALOG.y, w: DIALOG.w, h: DIALOG.h });
+    expect(JSON.parse(runner.files.get(`/state/preview-${p.token}.json`) ?? "{}")).toMatchObject({ pid: 11 });
+  });
+
+  test("reads a dialog that is already open without pressing anything", async () => {
+    const { osa } = await previewed();
+    expect(osa.named("keystroke")).toEqual([]);
+  });
+
+  test("presses ⌘⇧G when the instance can't be read again", async () => {
+    let calls = 0;
+    const { osa } = await previewed({ instances: () => (++calls === 1 ? [instance(11, PROJECT)] : []) });
+    expect(osa.named("keystroke")).toHaveLength(1);
+  });
+
+  test.each([
+    { done: false, windows: [] },
+    { done: true, window: null },
+  ])("gives up when the dialog doesn't open (%o)", async (answer) => {
+    const { studio } = setup({ osa: { keystroke: { ok: true }, "wait-window": answer } });
+    await expect(studio.preview()).rejects.toMatchObject({ code: "TIMEOUT" });
+  });
+});
+
+describe("cancel", () => {
+  test("closes the dialog with its close button", async () => {
+    const { studio, osa } = setup({ osa: { "close-window": { closed: true } } });
+    expect(await studio.cancel()).toEqual({ closed: true });
+    expect(osa.named("close-window")).toEqual([[11, "Send print job"]]);
+  });
+});
+
+const printing: OcrItem[] = [
+  item("Printing Progress", 0.13, 0.58),
+  item("pcie-box-test-plate", 0.205, 0.618),
+  item("42 %", 0.205, 0.634),
+  item("Printing", 0.205, 0.67),
+];
+
+describe("send", () => {
+  test("refuses a malformed or unknown token", async () => {
+    const { studio } = setup();
+    await expect(studio.send({ token: "../x" })).rejects.toMatchObject({ code: "STALE" });
+    await expect(studio.send({ token: "11-zz" })).rejects.toMatchObject({ code: "STALE" });
+  });
+
+  test("refuses an old preview, and forgets it", async () => {
+    const { studio, runner, preview } = await previewed();
+    runner.clock += 61_000;
+    await expect(studio.send({ token: preview.token })).rejects.toMatchObject({
+      code: "STALE",
+      message: "the preview is too old",
+    });
+    expect(runner.files.size).toBe(0);
+  });
+
+  test.each([
+    ["closed", [instance(11, PROJECT)]],
+    ["gone", []],
+    ["moved", [instance(11, PROJECT, { ...DIALOG, x: 0 })]],
+  ])("refuses when the dialog is %s", async (_, now) => {
+    let calls = 0;
+    const { studio, preview } = await previewed({
+      instances: () => (++calls <= 2 ? [instance(11, PROJECT, DIALOG)] : (now as Instance[])),
+    });
+    await expect(studio.send({ token: preview.token })).rejects.toMatchObject({ code: "STALE" });
+  });
+
+  test("refuses when the dialog changed since the preview", async () => {
+    const { studio, screen, preview } = await previewed();
+    screen.ocrQueue.push(fixture("send-dialog").map((i) => (i.t === "56.50 g" ? { ...i, t: "70.00 g" } : i)));
+    await expect(studio.send({ token: preview.token })).rejects.toMatchObject({ code: "MISMATCH" });
+  });
+
+  test("refuses when the dialog isn't what was expected", async () => {
+    const { studio, screen, preview } = await previewed();
+    screen.ocrQueue.push(fixture("send-dialog"));
+    await expect(studio.send({ token: preview.token, expect: { slots: ["A3"] } })).rejects.toMatchObject({
+      code: "MISMATCH",
+      message: expect.stringContaining("slots: expected A3"),
+    });
+  });
+
+  test("refuses when the dialog shows a problem", async () => {
+    const busy = [...fixture("send-dialog"), item("The printer is busy", 0.03, 0.62)];
+    const { studio, screen, preview } = await previewed({}, busy);
+    screen.ocrQueue.push(busy);
+    await expect(studio.send({ token: preview.token })).rejects.toMatchObject({ code: "NOT_READY" });
+  });
+
+  test("refuses without a Send button, or with a grey one", async () => {
+    const noSend = fixture("send-dialog").filter((i) => i.t !== "Send");
+    const a = await previewed({}, noSend);
+    a.screen.ocrQueue.push(noSend);
+    await expect(a.studio.send({ token: a.preview.token })).rejects.toMatchObject({ code: "NOT_FOUND" });
+    const b = await previewed();
+    b.screen.ocrQueue.push(fixture("send-dialog"));
+    b.screen.colourQueue.push(GREY);
+    await expect(b.studio.send({ token: b.preview.token })).rejects.toMatchObject({ code: "NOT_READY" });
+  });
+
+  test("only skips the question when a person allowed it", async () => {
+    const { studio, screen, preview } = await previewed();
+    screen.ocrQueue.push(fixture("send-dialog"));
+    screen.colourQueue.push(GREEN);
+    await expect(studio.send({ token: preview.token, confirm: false })).rejects.toMatchObject({
+      code: "USAGE",
+    });
+  });
+
+  test("sends unasked when allowed, once, and confirms the print started", async () => {
+    const { studio, screen, osa, runner, preview } = await previewed({ options: { allowUnconfirmed: true } });
+    screen.ocrQueue.push(fixture("send-dialog"), fixture("device-printing"));
+    screen.colourQueue.push(GREEN);
+    const r = await studio.send({
+      token: preview.token,
+      confirm: false,
+      expect: { slots: ["A2"], materials: ["PLA"] },
+    });
+    expect(r).toMatchObject({ result: "started", job: "pcie-box-test-plate", notices: [] });
+    const clicks = osa.named("click");
+    expect(clicks).toHaveLength(1);
+    expect(clicks[0]?.slice(0, 6)).toEqual([11, "Send print job", DIALOG.x, DIALOG.y, DIALOG.w, DIALOG.h]);
+    expect(runner.calls.filter((c) => c.cmd === "osascript")).toEqual([]);
+    expect(runner.files.size).toBe(0);
+  });
+
+  test("stops when the person says no", async () => {
+    const runner = new FakeRunner({ osascript: "button returned:, gave up:true" });
+    const { studio, screen, osa, preview } = await previewed({ runner });
+    screen.ocrQueue.push(fixture("send-dialog"));
+    screen.colourQueue.push(GREEN);
+    await expect(studio.send({ token: preview.token })).rejects.toMatchObject({ code: "DECLINED" });
+    expect(osa.named("click")).toEqual([]);
+  });
+
+  test("reports a job that didn't leave the dialog", async () => {
+    const runner = new FakeRunner({ osascript: "button returned:Send, gave up:false" });
+    const t = await previewed({
+      runner,
+      osa: {
+        ...sendOsa,
+        "wait-window": (a: ReadonlyArray<string | number>) =>
+          a[2] === "appear" ? { done: true, window: DIALOG } : { done: false },
+      },
+    });
+    t.screen.ocrQueue.push(fixture("send-dialog"), [item("Upload failed", 0.1, 0.5), item(" • ", 0.1, 0.6)]);
+    t.screen.colourQueue.push(GREEN);
+    expect(await t.studio.send({ token: t.preview.token })).toMatchObject({
+      result: "not-sent",
+      notices: ["Upload failed"],
+    });
+  });
+
+  test.each([
+    ["printing", printing, "started"],
+    ["another job", fixture("device-canceled"), "unconfirmed"],
+    [
+      "the same job, finished",
+      printing.map((i) => (i.t === "Printing" ? { ...i, t: "Finished" } : i)),
+      "unconfirmed",
+    ],
+  ])("after sending, the Device tab showing %s means %s", async (_, device, result) => {
+    const runner = new FakeRunner({ osascript: "button returned:Send, gave up:false" });
+    const { studio, screen, preview } = await previewed({ runner });
+    screen.ocrQueue.push(fixture("send-dialog"), device as OcrItem[]);
+    screen.colourQueue.push(GREEN);
+    expect((await studio.send({ token: preview.token })).result).toBe(result);
+  });
+});
+
+describe("doctor", () => {
+  function machine(macos: string, version: string | null) {
+    const runner = new FakeRunner({ sw_vers: `${macos}\n`, defaults: `${version}\n` });
+    if (version !== null) runner.existing.add("/Applications/BambuStudio.app");
+    return runner;
+  }
+
+  test("is quiet on a tested setup", async () => {
+    const { studio } = setup({
+      runner: machine("27.2.1", "02.09.02.62"),
+      osa: { permissions: { accessibility: true, screenRecording: true } },
+    });
+    expect(await studio.doctor()).toEqual({
+      macos: "27.2.1",
+      studio: { installed: true, version: "02.09.02.62" },
+      permissions: { accessibility: true, screenRecording: true },
+      instances: [{ pid: 11, windows: ["plate"] }],
+      tested: TESTED,
+      warnings: [],
+    });
+  });
+
+  test("warns about what it hasn't been tested on, or can't do", async () => {
+    const { studio } = setup({
+      runner: machine("15.0", null),
+      osa: { permissions: { accessibility: false, screenRecording: false } },
+    });
+    const d = await studio.doctor();
+    expect(d.studio).toEqual({ installed: false, version: null });
+    expect(d.instances).toEqual([]);
+    expect(d.warnings).toHaveLength(4);
+  });
+
+  test("warns about an untested Studio and several instances", async () => {
+    const { studio } = setup({
+      runner: machine("27.2.1", "02.10.00.00"),
+      instances: [instance(11, PROJECT), instance(12, PROJECT)],
+      osa: { permissions: { accessibility: true, screenRecording: true } },
+    });
+    expect((await studio.doctor()).warnings).toEqual([
+      "Bambu Studio 02.10.00.00 is untested (tested: 02.09.02.62).",
+      "Several instances are open: pass pid or project to each command.",
+    ]);
+  });
+});
+
+describe("Studio.create", () => {
+  test("wires the real Osa and Screen to a runner", async () => {
+    const studio = Studio.create({}, new FakeRunner());
+    expect(studio).toBeInstanceOf(Studio);
+    expect(await studio.base64("/x.png")).toBe("aGk=");
+  });
+});

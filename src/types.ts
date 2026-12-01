@@ -1,0 +1,85 @@
+/** A rectangle on screen, in points, origin at the top-left of the main display (macOS's global space). */
+export interface Rect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/** A box inside an image, normalized to 0..1, origin top-left. */
+export type Box = Rect;
+
+/** One line of recognized text and its box in the image. */
+export interface OcrItem extends Box {
+  t: string;
+}
+
+export interface WindowInfo extends Rect {
+  name: string;
+}
+
+/** One Bambu Studio process. Bambu Studio runs one per open project. */
+export interface Instance {
+  pid: number;
+  frontmost: boolean;
+  windows: WindowInfo[];
+}
+
+/** Which instance to act on: by pid, or by its project's window title. Neither, when only one is running. */
+export interface Target {
+  pid?: number | undefined;
+  project?: string | undefined;
+}
+
+export interface Filament {
+  nozzle: "main" | "auxiliary";
+  material: string;
+  slot: string;
+}
+
+/** What the "Send print job" dialog says, read from a screenshot of it. */
+export interface SendDialog {
+  job: string | null;
+  duration: string | null;
+  seconds: number | null;
+  grams: number | null;
+  printer: string | null;
+  model: string | null;
+  plate: string | null;
+  filaments: Filament[];
+  notices: string[];
+  /** Where its Send button is, in the dialog's own normalized box; null when it can't be seen. */
+  send: Box | null;
+}
+
+export type PrinterState =
+  | "printing"
+  | "preparing"
+  | "paused"
+  | "finished"
+  | "canceled"
+  | "failed"
+  | "idle"
+  | "unknown";
+
+/** What the Device tab says, read from a screenshot of it. */
+export interface DeviceStatus {
+  printer: string | null;
+  state: PrinterState;
+  job: string | null;
+  stage: string | null;
+  percent: number | null;
+  layer: { current: number; total: number } | null;
+  remaining: string | null;
+  finish: string | null;
+  cameraCapturedAt: string | null;
+}
+
+/** What a send must find in the dialog. Strings match case-insensitively as substrings; lists exactly. */
+export interface Expect {
+  job?: string | undefined;
+  printer?: string | undefined;
+  plate?: string | undefined;
+  slots?: string[] | undefined;
+  materials?: string[] | undefined;
+}

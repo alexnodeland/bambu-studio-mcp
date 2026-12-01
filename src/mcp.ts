@@ -1,0 +1,178 @@
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
+import { z } from "zod";
+import { BsmError } from "./errors.js";
+import type { StudioLike } from "./studio.js";
+import { VERSION } from "./version.js";
+
+type Content = { type: "text"; text: string } | { type: "image"; data: string; mimeType: string };
+interface ToolResult {
+  [key: string]: unknown;
+  content: Content[];
+  isError?: boolean;
+}
+
+const target = {
+  pid: z.number().int().optional().describe("The Bambu Studio process, from bambu_instances."),
+  project: z.string().optional().describe("Or the project's window title, from bambu_instances."),
+};
+
+const SAFETY =
+  "Sending starts a real print on a real machine. Only after bambu_preview, only what the person asked for, and only when they have said the bed is clear.";
+
+/** Run one tool: its JSON as text, then its screenshot when it has one; errors as an error result. */
+async function answer(
+  studio: StudioLike,
+  work: () => Promise<{ image?: string } & object>,
+): Promise<ToolResult> {
+  try {
+    const value = await work();
+    const content: Content[] = [{ type: "text", text: JSON.stringify(value, null, 2) }];
+    if (typeof value.image === "string") {
+      content.push({ type: "image", data: await studio.base64(value.image), mimeType: "image/png" });
+    }
+    return { content };
+  } catch (e) {
+    const body = e instanceof BsmError ? e.toJSON() : { code: "UNEXPECTED", message: String(e) };
+    return { isError: true, content: [{ type: "text", text: JSON.stringify(body, null, 2) }] };
+  }
+}
+
+export interface ServerOptions {
+  /** Ask the person at the Mac before each send. Turned off only by the server's own environment, never by a tool call. */
+  confirm: boolean;
+}
+
+export function createServer(studio: StudioLike, options: ServerOptions = { confirm: true }): McpServer {
+  const server = new McpServer(
+    { name: "bambu-studio-mcp", version: VERSION },
+    {
+      instructions: `Drives Bambu Studio on this Mac through its own window: open, slice, preview and send a plate, and read the printer's status and camera. ${SAFETY}`,
+    },
+  );
+
+  server.registerTool(
+    "bambu_doctor",
+    {
+      title: "Check the setup",
+      description:
+        "macOS and Bambu Studio versions, the permissions this needs, open instances and warnings. Read-only.",
+      annotations: { readOnlyHint: true },
+    },
+    () => answer(studio, () => studio.doctor()),
+  );
+
+  server.registerTool(
+    "bambu_instances",
+    {
+      title: "List Bambu Studio instances",
+      description: "Every running Bambu Studio process (one per open project) and its windows. Read-only.",
+      annotations: { readOnlyHint: true },
+    },
+    () => answer(studio, async () => ({ instances: await studio.instances() })),
+  );
+
+  server.registerTool(
+    "bambu_open",
+    {
+      title: "Open a project",
+      description:
+        "Open a .3mf in Bambu Studio and wait for its window. Bambu Studio opens each project in its own instance.",
+      inputSchema: { file: z.string().describe("Absolute path to a .3mf.") },
+    },
+    ({ file }) => answer(studio, () => studio.open(file)),
+  );
+
+  server.registerTool(
+    "bambu_slice",
+    {
+      title: "Slice the plate",
+      description:
+        "Slice the open plate (⌘R) and wait until it can be printed. Returns a screenshot of the window.",
+      inputSchema: target,
+    },
+    (args) => answer(studio, () => studio.slice(args)),
+  );
+
+  server.registerTool(
+    "bambu_status",
+    {
+      title: "Printer status",
+      description:
+        "The printer's state, job, progress, layer and finish time from Bambu Studio's Device tab (switching to it if needed), with a screenshot.",
+      inputSchema: target,
+      annotations: { readOnlyHint: true },
+    },
+    (args) => answer(studio, () => studio.status(args)),
+  );
+
+  server.registerTool(
+    "bambu_snapshot",
+    {
+      title: "Camera snapshot",
+      description:
+        "The printer camera's picture from the Device tab: look at it to see the bed. It may be an older still; capturedAt says when.",
+      inputSchema: target,
+      annotations: { readOnlyHint: true },
+    },
+    (args) => answer(studio, () => studio.snapshot(args)),
+  );
+
+  server.registerTool(
+    "bambu_preview",
+    {
+      title: "Preview the print job",
+      description:
+        "Open Bambu Studio's Send print job dialog for the sliced plate and read it: job, time, grams, printer, plate and which AMS slot feeds each filament. Returns a token for bambu_send. Sends nothing.",
+      inputSchema: target,
+    },
+    (args) => answer(studio, () => studio.preview(args)),
+  );
+
+  server.registerTool(
+    "bambu_send",
+    {
+      title: "Send the print job",
+      description: `Press Send in the previewed dialog. It reads the dialog again first and refuses if anything changed since the preview, if it differs from \`expect\`, if the dialog shows a problem or if Send is disabled. Then it asks the person at the Mac in a native dialog. ${SAFETY}`,
+      inputSchema: {
+        token: z.string().describe("From bambu_preview."),
+        expect: z
+          .object({
+            job: z.string().optional(),
+            printer: z.string().optional(),
+            plate: z.string().optional(),
+            slots: z.array(z.string()).optional().describe('AMS slots, e.g. ["A2"].'),
+            materials: z.array(z.string()).optional().describe('e.g. ["PLA"].'),
+          })
+          .optional()
+          .describe("What the dialog must show."),
+      },
+      annotations: { destructiveHint: true, openWorldHint: true },
+    },
+    ({ token, expect }) => answer(studio, () => studio.send({ token, expect, confirm: options.confirm })),
+  );
+
+  server.registerTool(
+    "bambu_cancel",
+    {
+      title: "Close the send dialog",
+      description: "Close Bambu Studio's Send print job dialog without sending.",
+      inputSchema: target,
+    },
+    (args) => answer(studio, () => studio.cancel(args)),
+  );
+
+  return server;
+}
+
+/** Serve over stdio, for an MCP client that launches this as a process. */
+export async function serveStdio(
+  studio: StudioLike,
+  options: ServerOptions = { confirm: true },
+  transport: Transport = new StdioServerTransport(),
+): Promise<McpServer> {
+  const server = createServer(studio, options);
+  await server.connect(transport);
+  return server;
+}

@@ -1,0 +1,486 @@
+import { join } from "node:path";
+import { askToSend } from "./confirm.js";
+import { BsmError } from "./errors.js";
+import { Osa, type OsaLike } from "./osa.js";
+import { clean, diffDialogs, parseDevice, parseSendDialog, unmet } from "./parse.js";
+import { defaultStateDir, nodeRunner, type Runner } from "./runner.js";
+import { isGreen, Screen, type ScreenLike } from "./screen.js";
+import type {
+  Box,
+  DeviceStatus,
+  Expect,
+  Instance,
+  OcrItem,
+  Rect,
+  SendDialog,
+  Target,
+  WindowInfo,
+} from "./types.js";
+
+export const SEND_DIALOG = "Send print job";
+/** Windows that are dialogs over a project window, never the project window itself. */
+const DIALOGS: ReadonlySet<string> = new Set([SEND_DIALOG, "Keyboard Shortcuts"]);
+/** Height of the strip under the title bar that holds the tabs and the Slice and Print buttons, in points. */
+const TOP_STRIP = 80;
+
+/** The versions this was written and tested against. Others may work; `doctor` says so. */
+export const TESTED = { studio: ["02.09.02.62"], macos: ["27.2.1"], printers: ["Bambu Lab X2D"] } as const;
+
+export interface StudioOptions {
+  /** How long slicing may take, in ms. */
+  sliceTimeoutMs: number;
+  /** How often to look while waiting, in ms. */
+  pollMs: number;
+  /** How long a preview stays valid for sending, in ms. */
+  previewTtlMs: number;
+  /** Let `send` skip the native confirmation dialog. Set by a person (CLI --yes, or the server's environment). */
+  allowUnconfirmed: boolean;
+  /** Where previews are kept between `preview` and `send`, which a CLI runs as two processes. */
+  stateDir: string;
+  studioApp: string;
+}
+
+export const DEFAULTS: StudioOptions = {
+  sliceTimeoutMs: 600_000,
+  pollMs: 2_000,
+  previewTtlMs: 600_000,
+  allowUnconfirmed: false,
+  stateDir: defaultStateDir(),
+  studioApp: "/Applications/BambuStudio.app",
+};
+
+export interface Located {
+  pid: number;
+  window: WindowInfo;
+}
+
+export interface Shot {
+  pid: number;
+  window: string;
+  image: string;
+}
+
+export interface StatusResult {
+  pid: number;
+  status: DeviceStatus;
+  image: string;
+}
+
+export interface SnapshotResult {
+  pid: number;
+  capturedAt: string | null;
+  image: string;
+}
+
+export interface Preview {
+  token: string;
+  pid: number;
+  dialog: SendDialog;
+  image: string;
+}
+
+export interface SendRequest {
+  token: string;
+  expect?: Expect | undefined;
+  /** False skips the native confirmation dialog, and only works with allowUnconfirmed. */
+  confirm?: boolean | undefined;
+}
+
+export interface SendResult {
+  result: "started" | "unconfirmed" | "not-sent";
+  job: string | null;
+  notices: string[];
+  status: DeviceStatus | null;
+  image: string;
+}
+
+export interface Doctor {
+  macos: string;
+  studio: { installed: boolean; version: string | null };
+  permissions: { accessibility: boolean; screenRecording: boolean };
+  instances: Array<{ pid: number; windows: string[] }>;
+  tested: typeof TESTED;
+  warnings: string[];
+}
+
+/** What the MCP server and the CLI need of a Studio, so their tests can stand in a fake. */
+export interface StudioLike {
+  doctor(): Promise<Doctor>;
+  instances(): Promise<Instance[]>;
+  open(file: string): Promise<Located>;
+  slice(target?: Target): Promise<Shot>;
+  status(target?: Target): Promise<StatusResult>;
+  snapshot(target?: Target): Promise<SnapshotResult>;
+  preview(target?: Target): Promise<Preview>;
+  send(request: SendRequest): Promise<SendResult>;
+  cancel(target?: Target): Promise<{ closed: boolean }>;
+  base64(path: string): Promise<string>;
+}
+
+interface StoredPreview {
+  token: string;
+  pid: number;
+  rect: Rect;
+  dialog: SendDialog;
+  at: number;
+}
+
+function centre(rect: Rect, box: Box): { x: number; y: number } {
+  return { x: rect.x + (box.x + box.w / 2) * rect.w, y: rect.y + (box.y + box.h / 2) * rect.h };
+}
+
+function sameRect(a: Rect, b: Rect): boolean {
+  return a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h;
+}
+
+export class Studio implements StudioLike {
+  private readonly opts: StudioOptions;
+
+  constructor(
+    private readonly runner: Runner,
+    private readonly osa: OsaLike,
+    private readonly screen: ScreenLike,
+    options: Partial<StudioOptions> = {},
+  ) {
+    this.opts = { ...DEFAULTS, ...options };
+  }
+
+  static create(options: Partial<StudioOptions> = {}, runner: Runner = nodeRunner()): Studio {
+    const osa = new Osa(runner);
+    return new Studio(runner, osa, new Screen(runner, osa), options);
+  }
+
+  base64(path: string): Promise<string> {
+    return this.screen.base64(path);
+  }
+
+  instances(): Promise<Instance[]> {
+    return this.osa.call<Instance[]>("instances");
+  }
+
+  /** The one instance meant, and its project window. */
+  async locate(target: Target = {}): Promise<Located> {
+    const all = await this.instances();
+    const { pid, project } = target;
+    const matches = all.filter(
+      (i) =>
+        (pid === undefined || i.pid === pid) &&
+        (project === undefined || i.windows.some((w) => w.name === project)),
+    );
+    const [only] = matches;
+    if (only === undefined) {
+      throw new BsmError(
+        "NO_INSTANCE",
+        all.length === 0 ? "Bambu Studio is not running" : "no Bambu Studio instance matches",
+        "Open a project first (open), or pass the pid or project from instances.",
+      );
+    }
+    if (matches.length > 1) {
+      const list = matches.map((i) => `${i.pid} (${i.windows.map((w) => w.name).join(", ")})`).join("; ");
+      throw new BsmError(
+        "AMBIGUOUS",
+        `several Bambu Studio instances are open: ${list}`,
+        "Pass pid or project.",
+      );
+    }
+    const window =
+      only.windows.find((w) => (project === undefined ? !DIALOGS.has(w.name) : w.name === project)) ?? null;
+    if (window === null) throw new BsmError("NOT_FOUND", `instance ${only.pid} shows no project window`);
+    return { pid: only.pid, window };
+  }
+
+  async open(file: string, timeoutMs = 120_000): Promise<Located> {
+    if (!this.runner.exists(file)) throw new BsmError("NOT_FOUND", `no such file: ${file}`);
+    const project = (file.split("/").pop() as string).replace(/\.3mf$/i, "");
+    await this.runner.exec("open", ["-a", this.opts.studioApp, file]);
+    const deadline = this.runner.now() + timeoutMs;
+    for (;;) {
+      const found = (await this.instances()).find((i) => i.windows.some((w) => w.name === project));
+      if (found !== undefined) return this.locate({ pid: found.pid, project });
+      if (this.runner.now() >= deadline) {
+        throw new BsmError(
+          "TIMEOUT",
+          `no window named "${project}" appeared`,
+          "Bambu Studio may be showing a question about the file; look at it.",
+        );
+      }
+      await this.runner.sleep(this.opts.pollMs);
+    }
+  }
+
+  private async topStrip(at: Located): Promise<{ path: string; items: OcrItem[] }> {
+    const { window } = at;
+    const path = await this.screen.capture({ x: window.x, y: window.y, w: window.w, h: TOP_STRIP });
+    return { path, items: await this.screen.ocr(path) };
+  }
+
+  /** Whether the Print plate button is enabled, which it is once the plate is sliced. */
+  private async sliced(at: Located): Promise<boolean> {
+    const strip = await this.topStrip(at);
+    const button = strip.items.find((i) => clean(i.t) === "Print plate");
+    if (button === undefined) return false;
+    return isGreen(await this.screen.colour(strip.path, button));
+  }
+
+  async slice(target: Target = {}): Promise<Shot> {
+    const at = await this.locate(target);
+    await this.osa.call("keystroke", [at.pid, at.window.name, "r", "command"]);
+    const deadline = this.runner.now() + this.opts.sliceTimeoutMs;
+    for (;;) {
+      await this.runner.sleep(this.opts.pollMs);
+      if (await this.sliced(at)) break;
+      if (this.runner.now() >= deadline) {
+        throw new BsmError(
+          "TIMEOUT",
+          "the plate did not finish slicing",
+          "Look at the window: slicing may have failed.",
+        );
+      }
+    }
+    return { pid: at.pid, window: at.window.name, image: await this.screen.capture(at.window) };
+  }
+
+  /** The Device tab, shown if it isn't already: by its label in the tab strip, so nothing else is clicked. */
+  private async deviceView(at: Located): Promise<{ path: string; items: OcrItem[] }> {
+    const look = async () => {
+      const path = await this.screen.capture(at.window);
+      return { path, items: await this.screen.ocr(path) };
+    };
+    const first = await look();
+    if (first.items.some((i) => clean(i.t) === "Printing Progress" || clean(i.t) === "Camera")) return first;
+    const strip = await this.topStrip(at);
+    const tab = strip.items.find((i) => clean(i.t).endsWith("Device"));
+    if (tab === undefined) {
+      throw new BsmError(
+        "NOT_FOUND",
+        "cannot find the Device tab",
+        "Bambu Studio must be in English; see doctor.",
+      );
+    }
+    const { window } = at;
+    const point = centre({ x: window.x, y: window.y, w: window.w, h: TOP_STRIP }, tab);
+    await this.osa.call("click", [
+      at.pid,
+      window.name,
+      window.x,
+      window.y,
+      window.w,
+      window.h,
+      point.x,
+      point.y,
+    ]);
+    await this.runner.sleep(1_500);
+    return look();
+  }
+
+  async status(target: Target = {}): Promise<StatusResult> {
+    const at = await this.locate(target);
+    const view = await this.deviceView(at);
+    return { pid: at.pid, status: parseDevice(view.items), image: view.path };
+  }
+
+  /** The camera view's box on the Device tab: between its label, the Control panel and the progress panel. */
+  private cameraBox(items: readonly OcrItem[]): Box {
+    const camera = items.find((i) => clean(i.t) === "Camera");
+    if (camera === undefined)
+      throw new BsmError("NOT_FOUND", "cannot find the camera view on the Device tab");
+    const control = items.find((i) => clean(i.t) === "Control");
+    const progress = items.find((i) => clean(i.t) === "Printing Progress");
+    const top = camera.y + camera.h + 0.005;
+    return {
+      x: camera.x,
+      y: top,
+      w: (control?.x ?? 0.66) - camera.x - 0.01,
+      h: (progress?.y ?? 0.56) - top - 0.02,
+    };
+  }
+
+  async snapshot(target: Target = {}): Promise<SnapshotResult> {
+    const at = await this.locate(target);
+    let view = await this.deviceView(at);
+    let box = this.cameraBox(view.items);
+    // Bambu Studio closes the live view after a while, and otherwise shows an old still: press its play
+    // button, in the middle of the camera view, and give the stream a moment.
+    if (view.items.some((i) => /Temporarily closed|Non-live image/i.test(i.t))) {
+      const { window } = at;
+      const point = centre(window, box);
+      await this.osa.call("click", [
+        at.pid,
+        window.name,
+        window.x,
+        window.y,
+        window.w,
+        window.h,
+        point.x,
+        point.y,
+      ]);
+      await this.runner.sleep(6_000);
+      view = await this.deviceView(at);
+      box = this.cameraBox(view.items);
+    }
+    return {
+      pid: at.pid,
+      capturedAt: parseDevice(view.items).cameraCapturedAt,
+      image: await this.screen.crop(view.path, box),
+    };
+  }
+
+  private statePath(token: string): string {
+    return join(this.opts.stateDir, `preview-${token}.json`);
+  }
+
+  async preview(target: Target = {}): Promise<Preview> {
+    const at = await this.locate(target);
+    const open = (await this.instances())
+      .find((i) => i.pid === at.pid)
+      ?.windows.some((w) => w.name === SEND_DIALOG);
+    if (open !== true) await this.osa.call("keystroke", [at.pid, at.window.name, "g", "command,shift"]);
+    const waited = await this.osa.call<{ done: boolean; window: WindowInfo | null }>("wait-window", [
+      at.pid,
+      SEND_DIALOG,
+      "appear",
+      15,
+    ]);
+    if (!waited.done || waited.window === null) {
+      throw new BsmError(
+        "TIMEOUT",
+        "the Send print job dialog did not open",
+        "Slice the plate first (slice).",
+      );
+    }
+    const rect: Rect = { x: waited.window.x, y: waited.window.y, w: waited.window.w, h: waited.window.h };
+    const image = await this.screen.capture(rect);
+    const dialog = parseSendDialog(await this.screen.ocr(image));
+    const token = `${at.pid}-${this.runner.now().toString(36)}`;
+    const stored: StoredPreview = { token, pid: at.pid, rect, dialog, at: this.runner.now() };
+    await this.runner.writeText(this.statePath(token), JSON.stringify(stored));
+    return { token, pid: at.pid, dialog, image };
+  }
+
+  async cancel(target: Target = {}): Promise<{ closed: boolean }> {
+    const at = await this.locate(target);
+    return this.osa.call<{ closed: boolean }>("close-window", [at.pid, SEND_DIALOG]);
+  }
+
+  private async loadPreview(token: string): Promise<StoredPreview> {
+    const path = this.statePath(token);
+    if (!/^[\w-]+$/.test(token) || !this.runner.exists(path)) {
+      throw new BsmError("STALE", "unknown or used preview token", "Run preview again.");
+    }
+    const stored = JSON.parse(await this.runner.readText(path)) as StoredPreview;
+    if (this.runner.now() - stored.at > this.opts.previewTtlMs) {
+      await this.runner.remove(path);
+      throw new BsmError("STALE", "the preview is too old", "Run preview again.");
+    }
+    return stored;
+  }
+
+  async send(request: SendRequest): Promise<SendResult> {
+    const stored = await this.loadPreview(request.token);
+    const pid = stored.pid;
+    const dialogWindow = (await this.instances())
+      .find((i) => i.pid === pid)
+      ?.windows.find((w) => w.name === SEND_DIALOG);
+    if (dialogWindow === undefined || !sameRect(dialogWindow, stored.rect)) {
+      throw new BsmError(
+        "STALE",
+        "the Send print job dialog closed or moved since the preview",
+        "Run preview again.",
+      );
+    }
+
+    // Read the dialog again, now, and send only what was previewed and expected.
+    const image = await this.screen.capture(stored.rect);
+    const dialog = parseSendDialog(await this.screen.ocr(image));
+    const changed = diffDialogs(stored.dialog, dialog);
+    if (changed.length > 0)
+      throw new BsmError("MISMATCH", `the dialog changed since the preview: ${changed.join("; ")}`);
+    const failed = unmet(dialog, request.expect ?? {});
+    if (failed.length > 0)
+      throw new BsmError("MISMATCH", `the dialog is not what was expected: ${failed.join("; ")}`);
+    if (dialog.notices.length > 0) {
+      throw new BsmError("NOT_READY", `the dialog shows a problem: ${dialog.notices.join(" / ")}`);
+    }
+    if (dialog.send === null) throw new BsmError("NOT_FOUND", "cannot find the Send button");
+    if (!isGreen(await this.screen.colour(image, dialog.send))) {
+      throw new BsmError(
+        "NOT_READY",
+        "the Send button is disabled",
+        "Bambu Studio says the printer can't take this job now.",
+      );
+    }
+
+    if (request.confirm === false) {
+      if (!this.opts.allowUnconfirmed) {
+        throw new BsmError(
+          "USAGE",
+          "sending without the confirmation dialog is turned off",
+          "A person can allow it: the CLI's --yes, or BAMBU_STUDIO_MCP_ALLOW_UNCONFIRMED=1 in the server's environment.",
+        );
+      }
+    } else {
+      const fil = dialog.filaments.map((f) => `${f.material} from ${f.slot}`).join(", ");
+      const question = `Send "${dialog.job}" to ${dialog.printer}?\n\n${dialog.duration}, ${dialog.grams} g, ${fil}, ${dialog.plate}.\n\nOnly if the bed is clear.`;
+      if (!(await askToSend(this.runner, question)))
+        throw new BsmError("DECLINED", "not sent: the person at the Mac said no");
+    }
+
+    // One click, never retried: a second click could send a second job.
+    await this.runner.remove(this.statePath(request.token));
+    const point = centre(stored.rect, dialog.send);
+    const r = stored.rect;
+    await this.osa.call("click", [pid, SEND_DIALOG, r.x, r.y, r.w, r.h, point.x, point.y]);
+
+    const closed = await this.osa.call<{ done: boolean }>("wait-window", [pid, SEND_DIALOG, "vanish", 90]);
+    if (!closed.done) {
+      const after = await this.screen.capture(stored.rect);
+      const notices = (await this.screen.ocr(after)).map((i) => clean(i.t)).filter((t) => t !== "");
+      return { result: "not-sent", job: dialog.job, notices, status: null, image: after };
+    }
+    await this.runner.sleep(3_000);
+    const { status, image: shot } = await this.status({ pid });
+    const started =
+      status.job === dialog.job && (status.state === "printing" || status.state === "preparing");
+    return { result: started ? "started" : "unconfirmed", job: dialog.job, notices: [], status, image: shot };
+  }
+
+  async doctor(): Promise<Doctor> {
+    const warnings: string[] = [];
+    const macos = (await this.runner.exec("sw_vers", ["-productVersion"])).trim();
+    const installed = this.runner.exists(this.opts.studioApp);
+    const version = installed
+      ? (
+          await this.runner.exec("defaults", [
+            "read",
+            `${this.opts.studioApp}/Contents/Info.plist`,
+            "CFBundleShortVersionString",
+          ])
+        ).trim()
+      : null;
+    if (!installed) warnings.push(`Bambu Studio is not at ${this.opts.studioApp}.`);
+    else if (!(TESTED.studio as readonly string[]).includes(version as string)) {
+      warnings.push(`Bambu Studio ${version} is untested (tested: ${TESTED.studio.join(", ")}).`);
+    }
+    if (!(TESTED.macos as readonly string[]).includes(macos)) {
+      warnings.push(`macOS ${macos} is untested (tested: ${TESTED.macos.join(", ")}).`);
+    }
+    const permissions = await this.osa.call<{ accessibility: boolean; screenRecording: boolean }>(
+      "permissions",
+    );
+    if (!permissions.accessibility)
+      warnings.push("Accessibility is not allowed for this app: it cannot drive Bambu Studio.");
+    if (!permissions.screenRecording)
+      warnings.push("Screen Recording is not allowed for this app: it cannot read Bambu Studio.");
+    const instances = permissions.accessibility ? await this.instances() : [];
+    if (instances.length > 1)
+      warnings.push("Several instances are open: pass pid or project to each command.");
+    return {
+      macos,
+      studio: { installed, version },
+      permissions,
+      instances: instances.map((i) => ({ pid: i.pid, windows: i.windows.map((w) => w.name) })),
+      tested: TESTED,
+      warnings,
+    };
+  }
+}

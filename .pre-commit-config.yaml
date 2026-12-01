@@ -1,0 +1,57 @@
+# The hooks, which prek runs (`make install` installs them). Fast checks on what is being committed;
+# `make check` is still the gate, and CI runs it.
+default_install_hook_types: [pre-commit, commit-msg, pre-push]
+default_stages: [pre-commit]
+
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: trailing-whitespace
+        exclude: ^CHANGELOG\.md$
+      - id: end-of-file-fixer
+        exclude: ^CHANGELOG\.md$
+      - id: check-yaml
+      - id: check-json
+      - id: check-merge-conflict
+      - id: check-added-large-files
+        exclude: ^bun\.lock$
+      - id: check-executables-have-shebangs
+      - id: detect-private-key
+
+  # Captures of a real machine (printer names, camera frames) stay in the gitignored local/.
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.28.0
+    hooks:
+      - id: gitleaks
+
+  - repo: https://github.com/compilerla/conventional-pre-commit
+    rev: v4.4.0
+    hooks:
+      - id: conventional-pre-commit
+        stages: [commit-msg]
+
+  - repo: local
+    hooks:
+      - id: biome
+        name: biome
+        entry: bun x --bun --no-install biome check --write --no-errors-on-unmatched
+        language: system
+        types_or: [ts, javascript, json]
+      - id: typecheck
+        name: typecheck
+        entry: make typecheck
+        language: system
+        pass_filenames: false
+        types_or: [ts]
+      - id: no-images-in-fixtures
+        name: no images in test fixtures
+        entry: "fixtures hold recognized text, never screenshots: keep captures in local/"
+        language: fail
+        files: ^test/fixtures/.*\.(png|jpe?g|heic)$
+      - id: check
+        name: make check
+        entry: make check
+        language: system
+        pass_filenames: false
+        stages: [pre-push]

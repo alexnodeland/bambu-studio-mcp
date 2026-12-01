@@ -1,0 +1,7 @@
+node_modules/
+dist/
+coverage/
+*.tgz
+.DS_Store
+# Private captures and spikes from a real machine: printer names, camera frames, paths. Never committed.
+local/
