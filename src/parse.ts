@@ -248,6 +248,13 @@ export function unmet(dialog: SendDialog, expect: Expect): string[] {
     if (want !== undefined && !includes(dialog[key], want))
       out.push(`${key}: expected "${want}", dialog shows ${String(dialog[key])}`);
   }
+  const squash = (t: string | null) => (t ?? "").replace(/\s+/g, "");
+  if (expect.duration !== undefined && squash(dialog.duration) !== squash(expect.duration)) {
+    out.push(`duration: expected "${expect.duration}", dialog shows ${String(dialog.duration)}`);
+  }
+  if (expect.grams !== undefined && (dialog.grams === null || Math.abs(dialog.grams - expect.grams) > 0.5)) {
+    out.push(`grams: expected ${expect.grams}, dialog shows ${String(dialog.grams)}`);
+  }
   const slots = dialog.filaments.map((f) => f.slot);
   if (expect.slots !== undefined && !sameList(slots, expect.slots)) {
     out.push(`slots: expected ${expect.slots.join(",")}, dialog shows ${slots.join(",") || "none"}`);

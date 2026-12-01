@@ -80,6 +80,10 @@ export interface Expect {
   job?: string | undefined;
   printer?: string | undefined;
   plate?: string | undefined;
+  /** As the dialog shows it, e.g. "3h37m"; spaces don't count. */
+  duration?: string | undefined;
+  /** Within half a gram of the dialog's. */
+  grams?: number | undefined;
   slots?: string[] | undefined;
   materials?: string[] | undefined;
 }

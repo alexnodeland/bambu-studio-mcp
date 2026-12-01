@@ -1,5 +1,5 @@
 import { describe, expect, test, vi } from "vitest";
-import { ALLOW_UNCONFIRMED_ENV, type CliDeps, defaultDeps, HELP, main } from "../src/cli.js";
+import { ALLOW_UNCONFIRMED_ENV, type CliDeps, CONFIRM_ENV, defaultDeps, HELP, main } from "../src/cli.js";
 import { BsmError } from "../src/errors.js";
 import { Studio } from "../src/studio.js";
 import { VERSION } from "../src/version.js";
@@ -78,17 +78,29 @@ describe("main", () => {
       "A3",
       "--material",
       "PLA",
+      "--duration",
+      "3h37m",
+      "--grams",
+      "176.1",
       "--yes",
     ];
     expect(await main(argv, d)).toBe(0);
     expect(studio.calls[0]?.arg).toEqual({
       token: "t",
-      expect: { job: "plate", printer: "X2D", plate: "PEI", slots: ["A2", "A3"], materials: ["PLA"] },
+      expect: {
+        job: "plate",
+        printer: "X2D",
+        plate: "PEI",
+        duration: "3h37m",
+        grams: 176.1,
+        slots: ["A2", "A3"],
+        materials: ["PLA"],
+      },
       confirm: false,
     });
     const plain = deps();
     await main(["send", "--token", "t"], plain.d);
-    expect(plain.studio.calls[0]?.arg).toMatchObject({ confirm: true });
+    expect(plain.studio.calls[0]?.arg).toMatchObject({ confirm: true, expect: { grams: undefined } });
   });
 
   test.each([
@@ -123,6 +135,9 @@ describe("defaultDeps", () => {
     expect(quiet.studio).toBeInstanceOf(Studio);
     expect(quiet.envAllowsUnconfirmed).toBe(false);
     expect(defaultDeps([], { [ALLOW_UNCONFIRMED_ENV]: "1" }).envAllowsUnconfirmed).toBe(true);
+    // The client's own prompt confirms (Claude Code, for bambu_send): set in the server's config.
+    expect(defaultDeps([], { [CONFIRM_ENV]: "client" }).envAllowsUnconfirmed).toBe(true);
+    expect(defaultDeps([], { [CONFIRM_ENV]: "dialog" }).envAllowsUnconfirmed).toBe(false);
     expect(defaultDeps([]).envAllowsUnconfirmed).toBe(process.env[ALLOW_UNCONFIRMED_ENV] === "1");
   });
 

@@ -6,6 +6,11 @@ import type { Target } from "./types.js";
 import { VERSION } from "./version.js";
 
 export const ALLOW_UNCONFIRMED_ENV = "BAMBU_STUDIO_MCP_ALLOW_UNCONFIRMED";
+/**
+ * "client": the MCP client's own per-call prompt confirms a send (Claude Code's, for a tool marked
+ * anthropic/requiresUserInteraction), so serve skips the Mac dialog. Set by a person, in the server's config.
+ */
+export const CONFIRM_ENV = "BAMBU_STUDIO_MCP_CONFIRM";
 
 export const HELP = `bambu-studio-mcp ${VERSION}: drive Bambu Studio on this Mac (unofficial).
 
@@ -21,6 +26,7 @@ Usage: bambu-studio-mcp <command> [options]
   preview                   Open the Send print job dialog and read it; prints a token.
   send --token <t>          Send the previewed job, after asking in a native dialog.
        [--printer <name>] [--plate <name>] [--job <name>]
+       [--duration <3h37m>] [--grams <176.1>]
        [--slot <A1> ...] [--material <PLA> ...]    what the dialog must show
        [--yes]                                      skip the native dialog
   cancel                    Close the Send print job dialog without sending.
@@ -46,6 +52,8 @@ const SEND = {
   printer: { type: "string" },
   plate: { type: "string" },
   job: { type: "string" },
+  duration: { type: "string" },
+  grams: { type: "string" },
   slot: { type: "string", multiple: true },
   material: { type: "string", multiple: true },
   yes: { type: "boolean" },
@@ -115,6 +123,8 @@ export async function main(argv: readonly string[], deps: CliDeps): Promise<numb
               job: values.job,
               printer: values.printer,
               plate: values.plate,
+              duration: values.duration,
+              grams: values.grams === undefined ? undefined : Number(values.grams),
               slots: values.slot,
               materials: values.material,
             },
@@ -137,7 +147,7 @@ export function defaultDeps(
   argv: readonly string[],
   env: Readonly<Record<string, string | undefined>> = process.env,
 ): CliDeps {
-  const envAllowsUnconfirmed = env[ALLOW_UNCONFIRMED_ENV] === "1";
+  const envAllowsUnconfirmed = env[ALLOW_UNCONFIRMED_ENV] === "1" || env[CONFIRM_ENV] === "client";
   const studio = Studio.create({ allowUnconfirmed: envAllowsUnconfirmed || argv.includes("--yes") });
   return {
     studio,

@@ -209,4 +209,15 @@ describe("unmet", () => {
       "materials: expected PETG, dialog shows PLA",
     ]);
   });
+  test("checks the time as shown, spaces aside, and the grams to half a gram", () => {
+    expect(unmet(dialog, { duration: "1h 27m", grams: 56.9 })).toEqual([]);
+    expect(unmet(dialog, { duration: "1h28m", grams: 57.1 })).toEqual([
+      'duration: expected "1h28m", dialog shows 1h27m',
+      "grams: expected 57.1, dialog shows 56.5",
+    ]);
+    expect(unmet({ ...dialog, duration: null, grams: null }, { duration: "1h27m", grams: 56.5 })).toEqual([
+      'duration: expected "1h27m", dialog shows null',
+      "grams: expected 56.5, dialog shows null",
+    ]);
+  });
 });

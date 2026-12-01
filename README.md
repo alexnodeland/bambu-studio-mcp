@@ -32,9 +32,17 @@ Sending a job starts a real machine.
   the dialog again and refuses if anything changed since: job, printer, plate, time, weight, or which
   AMS slot feeds which filament. It also refuses if the dialog differs from what you said to `expect`,
   if it shows a problem, or if Bambu Studio has disabled Send.
-- **A person confirms.** Before it clicks, a native macOS dialog asks the person at the Mac ("Only if
-  the bed is clear"), with Cancel as the default. An MCP client can't skip it. Only a person can: the
-  CLI's `--yes`, or `BAMBU_STUDIO_MCP_ALLOW_UNCONFIRMED=1` in the server's environment.
+- **A person confirms, every time.**
+  - **In Claude Code:** `bambu_send` is marked `anthropic/requiresUserInteraction`, so Claude Code asks
+    you before every call, whatever its permission mode, with no "don't ask again", and on Remote
+    Control too (you can approve from your phone). A run with nobody to answer is denied. The prompt
+    shows the whole job (`expect`: job, printer, plate, time, grams, slots, materials), and the send
+    refuses unless Bambu Studio's dialog shows exactly that.
+  - **On the Mac:** by default the server also asks in a native macOS dialog ("Only if the bed is
+    clear"), with Cancel as the default; it gives up, as a no, after 120 s. Only a person can turn it
+    off, in the server's own config: `BAMBU_STUDIO_MCP_CONFIRM=client` when the client is Claude Code
+    and its prompt is the confirmation (the fabrication plugin does this), or the CLI's `--yes`.
+    `BAMBU_STUDIO_MCP_ALLOW_UNCONFIRMED=1` still works and does the same for `serve`.
 - **One click, never retried.** It then confirms on the Device tab that the job started.
 - **No other controls.** It doesn't pause, stop, home, move or load anything.
 
@@ -72,7 +80,7 @@ With Claude Code: `claude mcp add bambu-studio -- npx -y bambu-studio-mcp serve`
 | `bambu_status`    | State, job, progress, layer and finish time from the Device tab. Read-only.         |
 | `bambu_snapshot`  | The printer camera's picture. It restarts the live view if Bambu Studio paused it.  |
 | `bambu_preview`   | Open and read the Send print job dialog. Returns a token. Sends nothing.            |
-| `bambu_send`      | Send the previewed job, after the checks and the native confirmation.               |
+| `bambu_send`      | Send the previewed job, after the checks and the person's confirmation.             |
 | `bambu_cancel`    | Close the Send print job dialog without sending.                                    |
 
 ## Use it from the shell

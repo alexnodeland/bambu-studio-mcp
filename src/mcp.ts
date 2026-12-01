@@ -134,21 +134,31 @@ export function createServer(studio: StudioLike, options: ServerOptions = { conf
     "bambu_send",
     {
       title: "Send the print job",
-      description: `Press Send in the previewed dialog. It reads the dialog again first and refuses if anything changed since the preview, if it differs from \`expect\`, if the dialog shows a problem or if Send is disabled. Then it asks the person at the Mac in a native dialog. ${SAFETY}`,
+      description: `Press Send in the previewed dialog. Claude Code asks the person before every call, showing these arguments, so fill \`expect\` from bambu_preview's dialog exactly. The tool reads the dialog again and refuses if anything changed since the preview, if it differs from \`expect\`, if the dialog shows a problem or if Send is disabled. ${
+        options.confirm
+          ? "Then it also asks the person at the Mac in a native dialog."
+          : "The person's approval in the client is the confirmation: this server was started without the Mac dialog."
+      } ${SAFETY}`,
       inputSchema: {
         token: z.string().describe("From bambu_preview."),
         expect: z
           .object({
-            job: z.string().optional(),
-            printer: z.string().optional(),
-            plate: z.string().optional(),
-            slots: z.array(z.string()).optional().describe('AMS slots, e.g. ["A2"].'),
-            materials: z.array(z.string()).optional().describe('e.g. ["PLA"].'),
+            job: z.string().describe("The job's name, as the dialog shows it."),
+            printer: z.string().describe("The printer's name."),
+            plate: z.string().describe('The build plate, e.g. "Textured PEI".'),
+            duration: z.string().describe('The print time as the dialog shows it, e.g. "3h37m".'),
+            grams: z.number().describe("The filament weight in grams."),
+            slots: z.array(z.string()).describe('The AMS slot of each filament, e.g. ["A1"].'),
+            materials: z.array(z.string()).describe('The material of each filament, e.g. ["PLA"].'),
           })
-          .optional()
-          .describe("What the dialog must show."),
+          .describe(
+            "What the dialog must show. The person approves these in the client's prompt, and the send refuses unless the dialog shows exactly these.",
+          ),
       },
       annotations: { destructiveHint: true, openWorldHint: true },
+      // Claude Code prompts the person on every call to this tool, in every permission mode, with no
+      // "don't ask again", on Remote Control too; a run with nobody to answer is denied.
+      _meta: { "anthropic/requiresUserInteraction": true },
     },
     ({ token, expect }) => answer(studio, () => studio.send({ token, expect, confirm: options.confirm })),
   );

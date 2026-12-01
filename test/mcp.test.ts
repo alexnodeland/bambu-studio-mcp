@@ -35,6 +35,19 @@ describe("the MCP server", () => {
     expect(tools.find((t) => t.name === "bambu_status")?.annotations?.readOnlyHint).toBe(true);
   });
 
+  test("bambu_send alone requires the person's interaction in the client, on every call", async () => {
+    const { tools } = await (await connect(new FakeStudio())).listTools();
+    const flagged = tools
+      .filter((t) => t._meta?.["anthropic/requiresUserInteraction"] === true)
+      .map((t) => t.name);
+    expect(flagged).toEqual(["bambu_send"]);
+    const send = tools.find((t) => t.name === "bambu_send");
+    expect(send?.inputSchema.required).toEqual(["token", "expect"]);
+    expect(send?.description).toContain("native dialog");
+    const quiet = await (await connect(new FakeStudio(), { confirm: false })).listTools();
+    expect(quiet.tools.find((t) => t.name === "bambu_send")?.description).toContain("without the Mac dialog");
+  });
+
   test.each([
     ["bambu_doctor", {}, "doctor", undefined, false],
     ["bambu_instances", {}, "instances", undefined, false],
@@ -53,19 +66,36 @@ describe("the MCP server", () => {
     expect(r.content.some((c) => c.type === "image")).toBe(image);
   });
 
+  const job = {
+    job: "plate",
+    printer: "Workshop X2D",
+    plate: "Textured PEI",
+    duration: "3h37m",
+    grams: 176.1,
+    slots: ["A1"],
+    materials: ["PLA"],
+  };
+
   test("bambu_send asks the person at the Mac unless the server was started otherwise", async () => {
     const studio = new FakeStudio();
-    await (await connect(studio)).callTool({
-      name: "bambu_send",
-      arguments: { token: "t", expect: { slots: ["A2"] } },
-    });
-    expect(studio.calls[0]?.arg).toEqual({ token: "t", expect: { slots: ["A2"] }, confirm: true });
+    await (await connect(studio)).callTool({ name: "bambu_send", arguments: { token: "t", expect: job } });
+    expect(studio.calls[0]?.arg).toEqual({ token: "t", expect: job, confirm: true });
     const quiet = new FakeStudio();
     await (await connect(quiet, { confirm: false })).callTool({
       name: "bambu_send",
-      arguments: { token: "t" },
+      arguments: { token: "t", expect: job },
     });
-    expect(quiet.calls[0]?.arg).toEqual({ token: "t", expect: undefined, confirm: false });
+    expect(quiet.calls[0]?.arg).toEqual({ token: "t", expect: job, confirm: false });
+  });
+
+  test("bambu_send needs the whole job spelled out, so the person's prompt shows it", async () => {
+    const studio = new FakeStudio();
+    const client = await connect(studio);
+    for (const args of [{ token: "t" }, { token: "t", expect: { ...job, grams: undefined } }]) {
+      const r = (await client.callTool({ name: "bambu_send", arguments: args })) as Result;
+      expect(r.isError).toBe(true);
+    }
+    expect(studio.calls).toEqual([]);
   });
 
   test("answers an error as an error result, with its code", async () => {
