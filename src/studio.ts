@@ -236,18 +236,21 @@ export class Studio implements StudioLike {
     return { path, items: await this.screen.ocr(path) };
   }
 
-  /** Whether the Print plate button is enabled, which it is once the plate is sliced. */
   /**
-   * Whether the Print plate button is enabled, which it is once the plate is sliced. Its colour is read
-   * just right of the label, inside the button: over the label itself the white letters wash it out.
-   * A disabled button's grey label isn't recognized at all.
+   * The Print plate button's label in the top strip, if it's enabled, which it is once the plate is sliced.
+   * Its colour is read just right of the label, inside the button: over the label itself the white letters
+   * wash it out. A disabled button's grey label isn't recognized at all.
    */
-  private async sliced(at: Located): Promise<boolean> {
+  private async printButton(at: Located): Promise<OcrItem | null> {
     const strip = await this.topStrip(at);
     const label = strip.items.find((i) => clean(i.t) === "Print plate");
-    if (label === undefined) return false;
+    if (label === undefined) return null;
     const beside = { x: label.x + label.w + 0.002, y: label.y, w: 0.005, h: label.h };
-    return isGreen(await this.screen.colour(strip.path, beside));
+    return isGreen(await this.screen.colour(strip.path, beside)) ? label : null;
+  }
+
+  private async sliced(at: Located): Promise<boolean> {
+    return (await this.printButton(at)) !== null;
   }
 
   async slice(target: Target = {}): Promise<Shot> {
@@ -362,7 +365,30 @@ export class Studio implements StudioLike {
     const open = (await this.instances())
       .find((i) => i.pid === at.pid)
       ?.windows.some((w) => w.name === SEND_DIALOG);
-    if (open !== true) await this.osa.call("keystroke", [at.pid, at.window.name, "g", "command,shift"]);
+    if (open !== true) {
+      // The button, not its shortcut: in the Preview tab ⌘⇧G also reaches Bambu Studio's ⇧G, "Jump to
+      // Layer", whose box then stays open over the plate (found 2026-12-01).
+      const label = await this.printButton(at);
+      if (label === null) {
+        throw new BsmError(
+          "NOT_READY",
+          "the Print plate button is not enabled",
+          "Slice the plate first (slice).",
+        );
+      }
+      const { window } = at;
+      const point = centre({ x: window.x, y: window.y, w: window.w, h: TOP_STRIP }, label);
+      await this.osa.call("click", [
+        at.pid,
+        window.name,
+        window.x,
+        window.y,
+        window.w,
+        window.h,
+        point.x,
+        point.y,
+      ]);
+    }
     const waited = await this.osa.call<{ done: boolean; window: WindowInfo | null }>("wait-window", [
       at.pid,
       SEND_DIALOG,

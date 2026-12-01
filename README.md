@@ -17,7 +17,7 @@ for neither: it automates the app you already use.
 
 - Bambu Studio has no scripting interface, and most of its window is drawn by the app itself, so
   macOS accessibility can't read it.
-- This tool presses Bambu Studio's own keyboard shortcuts (⌘R to slice, ⌘⇧G to print the plate). It
+- This tool presses Bambu Studio's own shortcut ⌘R to slice, and its Print plate button to open the send dialog. It
   takes screenshots, reads them with macOS's built-in text recognition (Vision), and clicks only at
   points it has just read and verified.
 - A screenshot shows only what is on screen. So before each one, the tool checks that Bambu Studio's

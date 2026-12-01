@@ -237,33 +237,57 @@ async function previewed(s: Setup = {}, dialogItems: OcrItem[] = fixture("send-d
 }
 
 describe("preview", () => {
-  test("opens the dialog with ⌘⇧G, reads it and keeps it for send", async () => {
+  test("opens the dialog by clicking Print plate, reads it and keeps it for send", async () => {
     const { studio, osa, screen, runner } = setup({ osa: sendOsa });
-    screen.ocrQueue.push(fixture("send-dialog"));
+    screen.ocrQueue.push(strip(printButton), fixture("send-dialog"));
+    screen.colourQueue.push(GREEN);
     const p = await studio.preview();
-    expect(osa.named("keystroke")).toEqual([[11, "plate", "g", "command,shift"]]);
-    expect(p).toMatchObject({ pid: 11, image: "/shot/1.png", dialog: { job: "pcie-box-test-plate" } });
-    expect(screen.captures[0]).toEqual({ x: DIALOG.x, y: DIALOG.y, w: DIALOG.w, h: DIALOG.h });
-    expect(osa.named("reveal")).toEqual([[11, "Send print job"]]);
+    expect(osa.named("keystroke")).toEqual([]);
+    const [args] = osa.named("click");
+    expect(args?.slice(0, 6)).toEqual([11, "plate", PROJECT.x, PROJECT.y, PROJECT.w, PROJECT.h]);
+    expect(args?.[6]).toBeCloseTo(PROJECT.x + (printButton.x + printButton.w / 2) * PROJECT.w);
+    expect(p).toMatchObject({ pid: 11, image: "/shot/2.png", dialog: { job: "pcie-box-test-plate" } });
+    expect(screen.captures[1]).toEqual({ x: DIALOG.x, y: DIALOG.y, w: DIALOG.w, h: DIALOG.h });
+    expect(osa.named("reveal")).toEqual([
+      [11, "plate"],
+      [11, "Send print job"],
+    ]);
     expect(JSON.parse(runner.files.get(`/state/preview-${p.token}.json`) ?? "{}")).toMatchObject({ pid: 11 });
   });
 
   test("reads a dialog that is already open without pressing anything", async () => {
     const { osa } = await previewed();
     expect(osa.named("keystroke")).toEqual([]);
+    expect(osa.named("click")).toEqual([]);
   });
 
-  test("presses ⌘⇧G when the instance can't be read again", async () => {
+  test("clicks Print plate when the instance can't be read again", async () => {
     let calls = 0;
-    const { osa } = await previewed({ instances: () => (++calls === 1 ? [instance(11, PROJECT)] : []) });
-    expect(osa.named("keystroke")).toHaveLength(1);
+    const t = setup({ osa: sendOsa, instances: () => (++calls === 1 ? [instance(11, PROJECT)] : []) });
+    t.screen.ocrQueue.push(strip(printButton), fixture("send-dialog"));
+    t.screen.colourQueue.push(GREEN);
+    await t.studio.preview();
+    expect(t.osa.named("click")).toHaveLength(1);
+  });
+
+  test.each([
+    { label: "grey", ocr: strip(printButton), colour: [GREY] },
+    { label: "missing", ocr: strip(), colour: [] },
+  ])("refuses when the plate isn't sliced: Print plate $label", async ({ ocr, colour }) => {
+    const { studio, osa, screen } = setup({ osa: sendOsa });
+    screen.ocrQueue.push(ocr);
+    screen.colourQueue.push(...colour);
+    await expect(studio.preview()).rejects.toMatchObject({ code: "NOT_READY" });
+    expect(osa.named("click")).toEqual([]);
   });
 
   test.each([
     { done: false, windows: [] },
     { done: true, window: null },
   ])("gives up when the dialog doesn't open (%o)", async (answer) => {
-    const { studio } = setup({ osa: { keystroke: { ok: true }, "wait-window": answer } });
+    const { studio, screen } = setup({ osa: { click: { clicked: true }, "wait-window": answer } });
+    screen.ocrQueue.push(strip(printButton));
+    screen.colourQueue.push(GREEN);
     await expect(studio.preview()).rejects.toMatchObject({ code: "TIMEOUT" });
   });
 });
