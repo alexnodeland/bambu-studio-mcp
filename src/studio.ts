@@ -279,17 +279,14 @@ export class Studio implements StudioLike {
     };
     const first = await look();
     if (first.items.some((i) => clean(i.t) === "Printing Progress" || clean(i.t) === "Camera")) return first;
-    const strip = await this.topStrip(at);
-    const tab = strip.items.find((i) => clean(i.t).endsWith("Device"));
-    if (tab === undefined) {
-      throw new BsmError(
-        "NOT_FOUND",
-        "cannot find the Device tab",
-        "Bambu Studio must be in English (see doctor), and its window must show the project with its tabs.",
-      );
-    }
+    await this.showTab(at, "Device");
+    return look();
+  }
+
+  /** One click on something read in the window's top strip, at its centre. */
+  private async clickInStrip(at: Located, item: OcrItem): Promise<void> {
     const { window } = at;
-    const point = centre({ x: window.x, y: window.y, w: window.w, h: TOP_STRIP }, tab);
+    const point = centre({ x: window.x, y: window.y, w: window.w, h: TOP_STRIP }, item);
     await this.osa.call("click", [
       at.pid,
       window.name,
@@ -300,8 +297,21 @@ export class Studio implements StudioLike {
       point.x,
       point.y,
     ]);
+  }
+
+  /** A tab of the window, shown by clicking its label in the tab strip, so nothing else is clicked. */
+  private async showTab(at: Located, name: string): Promise<void> {
+    const strip = await this.topStrip(at);
+    const tab = strip.items.find((i) => clean(i.t).endsWith(name));
+    if (tab === undefined) {
+      throw new BsmError(
+        "NOT_FOUND",
+        `cannot find the ${name} tab`,
+        "Bambu Studio must be in English (see doctor), and its window must show the project with its tabs.",
+      );
+    }
+    await this.clickInStrip(at, tab);
     await this.runner.sleep(1_500);
-    return look();
   }
 
   async status(target: Target = {}): Promise<StatusResult> {
@@ -368,7 +378,12 @@ export class Studio implements StudioLike {
     if (open !== true) {
       // The button, not its shortcut: in the Preview tab ⌘⇧G also reaches Bambu Studio's ⇧G, "Jump to
       // Layer", whose box then stays open over the plate (found 2026-12-01).
-      const label = await this.printButton(at);
+      let label = await this.printButton(at);
+      if (label === null) {
+        // The Device tab has no Print plate button, and status and snapshot leave the window there.
+        await this.showTab(at, "Preview");
+        label = await this.printButton(at);
+      }
       if (label === null) {
         throw new BsmError(
           "NOT_READY",
@@ -376,18 +391,7 @@ export class Studio implements StudioLike {
           "Slice the plate first (slice).",
         );
       }
-      const { window } = at;
-      const point = centre({ x: window.x, y: window.y, w: window.w, h: TOP_STRIP }, label);
-      await this.osa.call("click", [
-        at.pid,
-        window.name,
-        window.x,
-        window.y,
-        window.w,
-        window.h,
-        point.x,
-        point.y,
-      ]);
+      await this.clickInStrip(at, label);
     }
     const waited = await this.osa.call<{ done: boolean; window: WindowInfo | null }>("wait-window", [
       at.pid,

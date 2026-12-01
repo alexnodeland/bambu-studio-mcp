@@ -45,6 +45,7 @@ const strip = (...extra: OcrItem[]): OcrItem[] => [
   ...extra,
 ];
 const printButton = item("Print plate", 0.95, 0.45, 0.04, 0.2);
+const previewTab = item("Preview", 0.11, 0.4, 0.04, 0.2);
 
 describe("locate", () => {
   test("needs Bambu Studio running", async () => {
@@ -270,15 +271,27 @@ describe("preview", () => {
     expect(t.osa.named("click")).toHaveLength(1);
   });
 
+  test("shows the Preview tab first when the window is on Device, which has no Print plate button", async () => {
+    const { studio, osa, screen, runner } = setup({ osa: sendOsa });
+    screen.ocrQueue.push(strip(), strip(previewTab), strip(printButton), fixture("send-dialog"));
+    screen.colourQueue.push(GREEN);
+    await studio.preview();
+    const clicks = osa.named("click");
+    expect(clicks).toHaveLength(2);
+    expect(clicks[0]?.[6]).toBeCloseTo(PROJECT.x + (previewTab.x + previewTab.w / 2) * PROJECT.w);
+    expect(clicks[1]?.[6]).toBeCloseTo(PROJECT.x + (printButton.x + printButton.w / 2) * PROJECT.w);
+    expect(runner.slept).toContain(1_500);
+  });
+
   test.each([
-    { label: "grey", ocr: strip(printButton), colour: [GREY] },
-    { label: "missing", ocr: strip(), colour: [] },
+    { label: "grey", ocr: [strip(printButton), strip(previewTab), strip(printButton)], colour: [GREY, GREY] },
+    { label: "missing", ocr: [strip(), strip(previewTab), strip()], colour: [] },
   ])("refuses when the plate isn't sliced: Print plate $label", async ({ ocr, colour }) => {
     const { studio, osa, screen } = setup({ osa: sendOsa });
-    screen.ocrQueue.push(ocr);
+    screen.ocrQueue.push(...ocr);
     screen.colourQueue.push(...colour);
     await expect(studio.preview()).rejects.toMatchObject({ code: "NOT_READY" });
-    expect(osa.named("click")).toEqual([]);
+    expect(osa.named("click")).toHaveLength(1); // the Preview tab, never the button
   });
 
   test.each([
