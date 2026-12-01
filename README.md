@@ -107,3 +107,6 @@ See [CONTRIBUTING.md](CONTRIBUTING.md). In short:
 ## License
 
 [MIT](LICENSE)
+
+Bambu Lab and Bambu Studio are trademarks of Bambu Lab. This project is not affiliated with or endorsed by
+Bambu Lab.
