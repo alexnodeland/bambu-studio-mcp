@@ -1,16 +1,23 @@
 # release-please keeps a release PR open from the Conventional Commits on main; merging it tags the
-# release, and this publishes it to npm with provenance, by npm's trusted publishing (no token).
+# release, and the publish job puts it on npm with provenance, by npm's trusted publishing (no token).
+# An existing tag can also be published by hand: Actions > Release > Run workflow, with its tag.
 name: Release
 
 on:
   push:
     branches: [main]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: An existing release tag to publish to npm, e.g. v0.1.0
+        required: true
 
 permissions: {}
 
 jobs:
   release:
     name: Release
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -26,8 +33,10 @@ jobs:
     name: Publish
     needs: release
     # Off until npm is set up for this package (the first publish is by hand, then trusted publishing):
-    # set the repository variable NPM_PUBLISH to true.
-    if: needs.release.outputs.created == 'true' && vars.NPM_PUBLISH == 'true'
+    # the repository variable NPM_PUBLISH turns it on. Runs after a release, or for a tag by hand.
+    if: >-
+      always() && vars.NPM_PUBLISH == 'true' &&
+      (needs.release.outputs.created == 'true' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: npm
@@ -37,6 +46,7 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
+          ref: ${{ inputs.tag || github.sha }}
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
@@ -46,5 +56,7 @@ jobs:
           node-version: 22
           registry-url: https://registry.npmjs.org
       - run: bun install --frozen-lockfile
-      - run: make check
+      # CI gated this commit on main already; the tests run again against exactly what ships.
+      - run: bun x --bun --no-install vitest run
+      # prepack builds dist/.
       - run: npm publish --provenance --access public
