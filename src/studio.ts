@@ -208,9 +208,31 @@ export class Studio implements StudioLike {
     }
   }
 
+  /**
+   * A screenshot of (part of) one of Bambu Studio's windows. A screenshot reads the screen, so the window
+   * is brought forward first when it isn't shown whole: in Stage Manager's side strip, hidden, or under
+   * another app.
+   */
+  private async shot(pid: number, window: string, rect: Rect): Promise<string> {
+    const { shown } = await this.osa.call<{ raised: boolean; shown: boolean }>("reveal", [pid, window]);
+    if (!shown) {
+      throw new BsmError(
+        "HIDDEN",
+        `Bambu Studio's window "${window}" is not on screen`,
+        "Bring it forward: it may be minimized, or on a display that is off or asleep.",
+      );
+    }
+    return this.screen.capture(rect);
+  }
+
   private async topStrip(at: Located): Promise<{ path: string; items: OcrItem[] }> {
     const { window } = at;
-    const path = await this.screen.capture({ x: window.x, y: window.y, w: window.w, h: TOP_STRIP });
+    const path = await this.shot(at.pid, window.name, {
+      x: window.x,
+      y: window.y,
+      w: window.w,
+      h: TOP_STRIP,
+    });
     return { path, items: await this.screen.ocr(path) };
   }
 
@@ -243,13 +265,13 @@ export class Studio implements StudioLike {
         );
       }
     }
-    return { pid: at.pid, window: at.window.name, image: await this.screen.capture(at.window) };
+    return { pid: at.pid, window: at.window.name, image: await this.shot(at.pid, at.window.name, at.window) };
   }
 
   /** The Device tab, shown if it isn't already: by its label in the tab strip, so nothing else is clicked. */
   private async deviceView(at: Located): Promise<{ path: string; items: OcrItem[] }> {
     const look = async () => {
-      const path = await this.screen.capture(at.window);
+      const path = await this.shot(at.pid, at.window.name, at.window);
       return { path, items: await this.screen.ocr(path) };
     };
     const first = await look();
@@ -260,7 +282,7 @@ export class Studio implements StudioLike {
       throw new BsmError(
         "NOT_FOUND",
         "cannot find the Device tab",
-        "Bambu Studio must be in English; see doctor.",
+        "Bambu Studio must be in English (see doctor), and its window must show the project with its tabs.",
       );
     }
     const { window } = at;
@@ -355,7 +377,7 @@ export class Studio implements StudioLike {
       );
     }
     const rect: Rect = { x: waited.window.x, y: waited.window.y, w: waited.window.w, h: waited.window.h };
-    const image = await this.screen.capture(rect);
+    const image = await this.shot(at.pid, SEND_DIALOG, rect);
     const dialog = parseSendDialog(await this.screen.ocr(image));
     const token = `${at.pid}-${this.runner.now().toString(36)}`;
     const stored: StoredPreview = { token, pid: at.pid, rect, dialog, at: this.runner.now() };
@@ -396,7 +418,7 @@ export class Studio implements StudioLike {
     }
 
     // Read the dialog again, now, and send only what was previewed and expected.
-    const image = await this.screen.capture(stored.rect);
+    const image = await this.shot(pid, SEND_DIALOG, stored.rect);
     const dialog = parseSendDialog(await this.screen.ocr(image));
     const changed = diffDialogs(stored.dialog, dialog);
     if (changed.length > 0)
@@ -439,7 +461,7 @@ export class Studio implements StudioLike {
 
     const closed = await this.osa.call<{ done: boolean }>("wait-window", [pid, SEND_DIALOG, "vanish", 90]);
     if (!closed.done) {
-      const after = await this.screen.capture(stored.rect);
+      const after = await this.shot(pid, SEND_DIALOG, stored.rect);
       const notices = (await this.screen.ocr(after)).map((i) => clean(i.t)).filter((t) => t !== "");
       return { result: "not-sent", job: dialog.job, notices, status: null, image: after };
     }

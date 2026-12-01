@@ -37,6 +37,7 @@ describe("the JXA scripts", () => {
       "keystroke.js",
       "ocr.js",
       "permissions.js",
+      "reveal.js",
       "wait-window.js",
     ]);
   });

@@ -20,6 +20,9 @@ for neither: it automates the app you already use.
 - This tool presses Bambu Studio's own keyboard shortcuts (⌘R to slice, ⌘⇧G to print the plate). It
   takes screenshots, reads them with macOS's built-in text recognition (Vision), and clicks only at
   points it has just read and verified.
+- A screenshot shows only what is on screen. So before each one, the tool checks that Bambu Studio's
+  window is shown whole and not under another app's window. If it isn't (hidden, in Stage Manager's
+  side strip, covered), the tool brings it to the front.
 
 ## Safety
 

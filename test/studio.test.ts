@@ -23,7 +23,11 @@ interface Setup {
 
 function setup(s: Setup = {}) {
   const runner = s.runner ?? new FakeRunner();
-  const osa = new FakeOsa({ instances: s.instances ?? [instance(11, PROJECT)], ...s.osa });
+  const osa = new FakeOsa({
+    instances: s.instances ?? [instance(11, PROJECT)],
+    reveal: { raised: false, shown: true },
+    ...s.osa,
+  });
   const screen = new FakeScreen();
   const studio = new Studio(runner, osa, screen, {
     stateDir: "/state",
@@ -154,6 +158,23 @@ describe("status", () => {
     screen.ocrQueue.push([item("Prepare", 0.04, 0.03)], [item("Prepare", 0.04, 0.4)]);
     await expect(studio.status()).rejects.toMatchObject({ code: "NOT_FOUND" });
   });
+
+  test("shows the window before every screenshot", async () => {
+    const { studio, screen, osa } = setup({ osa: { reveal: { raised: true, shown: true } } });
+    screen.ocrQueue.push(fixture("device-printing"));
+    await studio.status();
+    expect(osa.named("reveal")).toEqual([[11, "plate"]]);
+    expect(osa.calls.map((c) => c.name)).toEqual(["instances", "reveal"]);
+  });
+
+  test("refuses to read a window it can't bring on screen", async () => {
+    const { studio, screen } = setup({ osa: { reveal: { raised: true, shown: false } } });
+    await expect(studio.status()).rejects.toMatchObject({
+      code: "HIDDEN",
+      message: 'Bambu Studio\'s window "plate" is not on screen',
+    });
+    expect(screen.captures).toEqual([]);
+  });
 });
 
 describe("snapshot", () => {
@@ -223,6 +244,7 @@ describe("preview", () => {
     expect(osa.named("keystroke")).toEqual([[11, "plate", "g", "command,shift"]]);
     expect(p).toMatchObject({ pid: 11, image: "/shot/1.png", dialog: { job: "pcie-box-test-plate" } });
     expect(screen.captures[0]).toEqual({ x: DIALOG.x, y: DIALOG.y, w: DIALOG.w, h: DIALOG.h });
+    expect(osa.named("reveal")).toEqual([[11, "Send print job"]]);
     expect(JSON.parse(runner.files.get(`/state/preview-${p.token}.json`) ?? "{}")).toMatchObject({ pid: 11 });
   });
 
