@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.0](https://github.com/alexnodeland/bambu-studio-mcp/compare/bambu-studio-mcp-v0.2.0...bambu-studio-mcp-v0.3.0) (2026-12-01)
+
+
+### Features
+
+* **preview:** refuse while a print runs, so a send can never be prepared on a busy printer ([ec58de3](https://github.com/alexnodeland/bambu-studio-mcp/commit/ec58de31c7b3e9c4a78ec9a75c1f3b6f6de1ca3b))
+
 ## [0.2.0](https://github.com/alexnodeland/bambu-studio-mcp/compare/bambu-studio-mcp-v0.1.2...bambu-studio-mcp-v0.2.0) (2026-12-01)
 
 
