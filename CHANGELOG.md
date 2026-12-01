@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.1.2](https://github.com/alexnodeland/bambu-studio-mcp/compare/bambu-studio-mcp-v0.1.1...bambu-studio-mcp-v0.1.2) (2026-12-01)
+
+
+### Bug Fixes
+
+* **preview:** click the Print plate button instead of pressing its shortcut, which also opened Jump to Layer ([e1561de](https://github.com/alexnodeland/bambu-studio-mcp/commit/e1561de3c1b6d3d73685087bbef789e5ad8ac8c2))
+* **preview:** show the Preview tab first when the window is on Device, which has no Print plate button ([c62e041](https://github.com/alexnodeland/bambu-studio-mcp/commit/c62e041d777605fc6e8d92d8822fdfc088b4389d))
+* **reveal:** see a modal dialog, which is on window layer 8, as on screen ([1e3748c](https://github.com/alexnodeland/bambu-studio-mcp/commit/1e3748cfaa991cfb8124d246ae469145ae00dc61))
+
 ## [0.1.1](https://github.com/alexnodeland/bambu-studio-mcp/compare/bambu-studio-mcp-v0.1.0...bambu-studio-mcp-v0.1.1) (2026-12-01)
 
 
