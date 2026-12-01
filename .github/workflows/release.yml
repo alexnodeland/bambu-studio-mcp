@@ -55,6 +55,9 @@ jobs:
         with:
           node-version: 22
           registry-url: https://registry.npmjs.org
+      # Trusted publishing (OIDC) needs npm 11.5.1 or later; Node 22 ships npm 10, which publishes
+      # without credentials and gets a 404.
+      - run: npm install --global npm@11
       - run: bun install --frozen-lockfile
       # CI gated this commit on main already; the tests run again against exactly what ships.
       - run: bun x --bun --no-install vitest run
