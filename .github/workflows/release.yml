@@ -25,7 +25,9 @@ jobs:
   publish:
     name: Publish
     needs: release
-    if: needs.release.outputs.created == 'true'
+    # Off until npm is set up for this package (the first publish is by hand, then trusted publishing):
+    # set the repository variable NPM_PUBLISH to true.
+    if: needs.release.outputs.created == 'true' && vars.NPM_PUBLISH == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: npm

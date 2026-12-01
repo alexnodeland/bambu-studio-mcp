@@ -52,7 +52,8 @@
     "test": "vitest run",
     "cov": "vitest run --coverage",
     "knip": "knip",
-    "publint": "publint --strict"
+    "publint": "publint --strict",
+    "prepack": "tsc -p tsconfig.build.json"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.2",
