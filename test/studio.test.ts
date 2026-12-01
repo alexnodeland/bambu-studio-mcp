@@ -230,62 +230,110 @@ const sendOsa = {
   click: { clicked: true },
 };
 
+/** The screens a preview reads when the printer is free: the Device tab, the strip there (no Print plate),
+ * the strip with the Preview tab, the strip with an enabled Print plate, then the dialog. */
+function freePreview(screen: FakeScreen, dialogItems: OcrItem[] = fixture("send-dialog")) {
+  screen.ocrQueue.push(
+    fixture("device-canceled"),
+    strip(),
+    strip(previewTab),
+    strip(printButton),
+    dialogItems,
+  );
+  screen.colourQueue.push(GREEN);
+}
+
 async function previewed(s: Setup = {}, dialogItems: OcrItem[] = fixture("send-dialog")) {
-  const t = setup({ osa: sendOsa, ...s, instances: s.instances ?? [instance(11, PROJECT, DIALOG)] });
-  t.screen.ocrQueue.push(dialogItems);
+  const t = setup({
+    ...s,
+    osa: { ...sendOsa, "close-window": { closed: true }, ...s.osa },
+    instances: s.instances ?? [instance(11, PROJECT, DIALOG)],
+  });
+  freePreview(t.screen, dialogItems);
   const preview = await t.studio.preview();
   return { ...t, preview };
 }
 
 describe("preview", () => {
-  test("opens the dialog by clicking Print plate, reads it and keeps it for send", async () => {
+  test("checks the printer is free, opens the dialog by clicking Print plate, and keeps it for send", async () => {
     const { studio, osa, screen, runner } = setup({ osa: sendOsa });
-    screen.ocrQueue.push(strip(printButton), fixture("send-dialog"));
-    screen.colourQueue.push(GREEN);
+    freePreview(screen);
     const p = await studio.preview();
     expect(osa.named("keystroke")).toEqual([]);
-    const [args] = osa.named("click");
-    expect(args?.slice(0, 6)).toEqual([11, "plate", PROJECT.x, PROJECT.y, PROJECT.w, PROJECT.h]);
-    expect(args?.[6]).toBeCloseTo(PROJECT.x + (printButton.x + printButton.w / 2) * PROJECT.w);
-    expect(p).toMatchObject({ pid: 11, image: "/shot/2.png", dialog: { job: "pcie-box-test-plate" } });
-    expect(screen.captures[1]).toEqual({ x: DIALOG.x, y: DIALOG.y, w: DIALOG.w, h: DIALOG.h });
-    expect(osa.named("reveal")).toEqual([
-      [11, "plate"],
-      [11, "Send print job"],
-    ]);
-    expect(JSON.parse(runner.files.get(`/state/preview-${p.token}.json`) ?? "{}")).toMatchObject({ pid: 11 });
-  });
-
-  test("reads a dialog that is already open without pressing anything", async () => {
-    const { osa } = await previewed();
-    expect(osa.named("keystroke")).toEqual([]);
-    expect(osa.named("click")).toEqual([]);
-  });
-
-  test("clicks Print plate when the instance can't be read again", async () => {
-    let calls = 0;
-    const t = setup({ osa: sendOsa, instances: () => (++calls === 1 ? [instance(11, PROJECT)] : []) });
-    t.screen.ocrQueue.push(strip(printButton), fixture("send-dialog"));
-    t.screen.colourQueue.push(GREEN);
-    await t.studio.preview();
-    expect(t.osa.named("click")).toHaveLength(1);
-  });
-
-  test("shows the Preview tab first when the window is on Device, which has no Print plate button", async () => {
-    const { studio, osa, screen, runner } = setup({ osa: sendOsa });
-    screen.ocrQueue.push(strip(), strip(previewTab), strip(printButton), fixture("send-dialog"));
-    screen.colourQueue.push(GREEN);
-    await studio.preview();
     const clicks = osa.named("click");
     expect(clicks).toHaveLength(2);
     expect(clicks[0]?.[6]).toBeCloseTo(PROJECT.x + (previewTab.x + previewTab.w / 2) * PROJECT.w);
+    expect(clicks[1]?.slice(0, 6)).toEqual([11, "plate", PROJECT.x, PROJECT.y, PROJECT.w, PROJECT.h]);
     expect(clicks[1]?.[6]).toBeCloseTo(PROJECT.x + (printButton.x + printButton.w / 2) * PROJECT.w);
+    expect(screen.captures[0]).toEqual(PROJECT); // the Device tab, read before anything else
+    expect(p).toMatchObject({ pid: 11, image: "/shot/5.png", dialog: { job: "pcie-box-test-plate" } });
+    expect(screen.captures[4]).toEqual({ x: DIALOG.x, y: DIALOG.y, w: DIALOG.w, h: DIALOG.h });
     expect(runner.slept).toContain(1_500);
+    expect(JSON.parse(runner.files.get(`/state/preview-${p.token}.json`) ?? "{}")).toMatchObject({
+      pid: 11,
+      printer: "canceled",
+    });
+  });
+
+  test("refuses while a print runs, before opening anything", async () => {
+    const { studio, osa, screen } = setup({ osa: sendOsa });
+    screen.ocrQueue.push(fixture("device-printing"));
+    await expect(studio.preview()).rejects.toMatchObject({
+      code: "PRINTER_BUSY",
+      message: expect.stringContaining("the printer is preparing (pcie-box-test-plate,"),
+    });
+    expect(osa.named("click")).toEqual([]);
+    expect(osa.named("wait-window")).toEqual([]);
+  });
+
+  test("refuses a paused print too, even when its job's name didn't read", async () => {
+    const { studio, osa, screen } = setup({ osa: sendOsa });
+    screen.ocrQueue.push([
+      item("Camera", 0.2, 0.07),
+      item("Printing Progress", 0.13, 0.58),
+      item("42 %", 0.205, 0.634),
+      item("Paused", 0.205, 0.67),
+    ]);
+    await expect(studio.preview()).rejects.toMatchObject({
+      code: "PRINTER_BUSY",
+      message: "the printer is paused (a job, 42 %)",
+    });
+    expect(osa.named("click")).toEqual([]);
+  });
+
+  test("refuses when it can't read the printer's state: fail closed", async () => {
+    const { studio, osa, screen } = setup({ osa: sendOsa });
+    screen.ocrQueue.push([item("Camera", 0.2, 0.07)]);
+    await expect(studio.preview()).rejects.toMatchObject({
+      code: "PRINTER_BUSY",
+      message: "can't confirm the printer is free: its Device tab shows no state",
+    });
+    expect(osa.named("click")).toEqual([]);
+  });
+
+  test("closes a send dialog that is already open, so the Device tab can be read first", async () => {
+    const { osa } = await previewed();
+    expect(osa.named("close-window")).toEqual([[11, "Send print job"]]);
+    expect(osa.calls.findIndex((c) => c.name === "close-window")).toBeLessThan(
+      osa.calls.findIndex((c) => c.name === "click"),
+    );
+  });
+
+  test("goes on when the instance can't be read again", async () => {
+    let calls = 0;
+    const t = setup({ osa: sendOsa, instances: () => (++calls === 1 ? [instance(11, PROJECT)] : []) });
+    freePreview(t.screen);
+    await t.studio.preview();
+    expect(t.osa.named("click")).toHaveLength(2);
   });
 
   test.each([
-    { label: "grey", ocr: [strip(printButton), strip(previewTab), strip(printButton)], colour: [GREY, GREY] },
-    { label: "missing", ocr: [strip(), strip(previewTab), strip()], colour: [] },
+    {
+      label: "grey",
+      ocr: [fixture("device-canceled"), strip(printButton), strip(previewTab), strip(printButton)],
+      colour: [GREY, GREY],
+    },
+    { label: "missing", ocr: [fixture("device-canceled"), strip(), strip(previewTab), strip()], colour: [] },
   ])("refuses when the plate isn't sliced: Print plate $label", async ({ ocr, colour }) => {
     const { studio, osa, screen } = setup({ osa: sendOsa });
     screen.ocrQueue.push(...ocr);
@@ -299,7 +347,7 @@ describe("preview", () => {
     { done: true, window: null },
   ])("gives up when the dialog doesn't open (%o)", async (answer) => {
     const { studio, screen } = setup({ osa: { click: { clicked: true }, "wait-window": answer } });
-    screen.ocrQueue.push(strip(printButton));
+    screen.ocrQueue.push(fixture("device-canceled"), strip(printButton));
     screen.colourQueue.push(GREEN);
     await expect(studio.preview()).rejects.toMatchObject({ code: "TIMEOUT" });
   });
@@ -334,6 +382,19 @@ describe("send", () => {
       code: "STALE",
       message: "the preview is too old",
     });
+    expect(runner.files.size).toBe(0);
+  });
+
+  test.each([
+    ["printing", "printing"],
+    ["unknown", "unknown"],
+    ["missing (an older version's file)", undefined],
+  ])("refuses a preview that didn't find the printer free: %s, and forgets it", async (_label, printer) => {
+    const { studio, runner, preview } = await previewed();
+    const path = `/state/preview-${preview.token}.json`;
+    const stored = JSON.parse(runner.files.get(path) ?? "{}");
+    runner.files.set(path, JSON.stringify({ ...stored, printer }));
+    await expect(studio.send({ token: preview.token })).rejects.toMatchObject({ code: "PRINTER_BUSY" });
     expect(runner.files.size).toBe(0);
   });
 
@@ -401,7 +462,7 @@ describe("send", () => {
       expect: { slots: ["A2"], materials: ["PLA"] },
     });
     expect(r).toMatchObject({ result: "started", job: "pcie-box-test-plate", notices: [] });
-    const clicks = osa.named("click");
+    const clicks = osa.named("click").filter((c) => c[1] === "Send print job"); // not preview's tab and button
     expect(clicks).toHaveLength(1);
     expect(clicks[0]?.slice(0, 6)).toEqual([11, "Send print job", DIALOG.x, DIALOG.y, DIALOG.w, DIALOG.h]);
     expect(runner.calls.filter((c) => c.cmd === "osascript")).toEqual([]);
@@ -414,7 +475,7 @@ describe("send", () => {
     screen.ocrQueue.push(fixture("send-dialog"));
     screen.colourQueue.push(GREEN);
     await expect(studio.send({ token: preview.token })).rejects.toMatchObject({ code: "DECLINED" });
-    expect(osa.named("click")).toEqual([]);
+    expect(osa.named("click").filter((c) => c[1] === "Send print job")).toEqual([]);
   });
 
   test("reports a job that didn't leave the dialog", async () => {

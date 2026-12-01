@@ -17,6 +17,7 @@ export type ErrorCode =
   | "NOT_FOUND"
   | "TIMEOUT"
   | "NOT_READY"
+  | "PRINTER_BUSY"
   | "HIDDEN"
   | "MISMATCH"
   | "STALE"

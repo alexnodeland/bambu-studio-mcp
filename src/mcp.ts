@@ -124,7 +124,7 @@ export function createServer(studio: StudioLike, options: ServerOptions = { conf
     {
       title: "Preview the print job",
       description:
-        "Open Bambu Studio's Send print job dialog for the sliced plate and read it: job, time, grams, printer, plate and which AMS slot feeds each filament. Returns a token for bambu_send. Sends nothing.",
+        "First checks the printer on the Device tab and refuses with PRINTER_BUSY while it is printing, preparing or paused, or when its state can't be read: then nothing is opened and no token exists. Otherwise opens Bambu Studio's Send print job dialog for the sliced plate and reads it: job, time, grams, printer, plate and which AMS slot feeds each filament. Returns a token for bambu_send. Sends nothing.",
       inputSchema: target,
     },
     (args) => answer(studio, () => studio.preview(args)),

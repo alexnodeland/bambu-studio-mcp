@@ -28,6 +28,10 @@ for neither: it automates the app you already use.
 
 Sending a job starts a real machine.
 
+- **Never while a print runs.** `preview` reads the printer's Device tab first and refuses with
+  `PRINTER_BUSY` while it is printing, preparing or paused, or when its state can't be read (it fails
+  closed). Then it opens nothing and returns no token, and `send` only takes a token from a preview that
+  found the printer free. Bambu Studio's own "printer is busy" notice in the dialog is one more refusal.
 - **Preview, then send.** `preview` reads the Send print job dialog and returns a token. `send` reads
   the dialog again and refuses if anything changed since: job, printer, plate, time, weight, or which
   AMS slot feeds which filament. It also refuses if the dialog differs from what you said to `expect`,

@@ -23,7 +23,8 @@ Usage: bambu-studio-mcp <command> [options]
   slice                     Slice the plate (⌘R) and wait until it can be printed.
   status                    The printer's state from the Device tab.
   snapshot                  The printer camera's picture from the Device tab.
-  preview                   Open the Send print job dialog and read it; prints a token.
+  preview                   Refuse while a print runs; else open the Send print job dialog,
+                            read it, and print a token.
   send --token <t>          Send the previewed job, after asking in a native dialog.
        [--printer <name>] [--plate <name>] [--job <name>]
        [--duration <3h37m>] [--grams <176.1>]

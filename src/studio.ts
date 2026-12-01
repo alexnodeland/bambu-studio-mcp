@@ -11,6 +11,7 @@ import type {
   Expect,
   Instance,
   OcrItem,
+  PrinterState,
   Rect,
   SendDialog,
   Target,
@@ -18,6 +19,11 @@ import type {
 } from "./types.js";
 
 export const SEND_DIALOG = "Send print job";
+/**
+ * The printer states in which nothing may be sent: a job is on the machine, or its state can't be read
+ * (fail closed). A send is only ever prepared when the printer is idle, finished, canceled or failed.
+ */
+const BUSY: ReadonlySet<PrinterState> = new Set(["printing", "preparing", "paused", "unknown"]);
 /** Windows that are dialogs over a project window, never the project window itself. */
 const DIALOGS: ReadonlySet<string> = new Set([SEND_DIALOG, "Keyboard Shortcuts"]);
 /** Height of the strip under the title bar that holds the tabs and the Slice and Print buttons, in points. */
@@ -123,6 +129,21 @@ interface StoredPreview {
   rect: Rect;
   dialog: SendDialog;
   at: number;
+  /** The printer's state when the preview checked it: never a BUSY one. */
+  printer: PrinterState;
+}
+
+function busyError(status: DeviceStatus): BsmError {
+  // A known busy state is only ever read with its percentage (see parseDevice), so it is always there.
+  const what =
+    status.state === "unknown"
+      ? "can't confirm the printer is free: its Device tab shows no state"
+      : `the printer is ${status.state} (${status.job ?? "a job"}, ${status.percent} %)`;
+  return new BsmError(
+    "PRINTER_BUSY",
+    what,
+    "Nothing is sent while a print runs. Wait until it finishes (status), then preview again.",
+  );
 }
 
 function centre(rect: Rect, box: Box): { x: number; y: number } {
@@ -372,27 +393,31 @@ export class Studio implements StudioLike {
 
   async preview(target: Target = {}): Promise<Preview> {
     const at = await this.locate(target);
+    // The printer first, before anything that could lead to a send. The send dialog is modal and would
+    // hide the Device tab, so an open one is closed (nothing is sent by closing it) and opened again below.
     const open = (await this.instances())
       .find((i) => i.pid === at.pid)
       ?.windows.some((w) => w.name === SEND_DIALOG);
-    if (open !== true) {
-      // The button, not its shortcut: in the Preview tab ⌘⇧G also reaches Bambu Studio's ⇧G, "Jump to
-      // Layer", whose box then stays open over the plate (found 2026-12-01).
-      let label = await this.printButton(at);
-      if (label === null) {
-        // The Device tab has no Print plate button, and status and snapshot leave the window there.
-        await this.showTab(at, "Preview");
-        label = await this.printButton(at);
-      }
-      if (label === null) {
-        throw new BsmError(
-          "NOT_READY",
-          "the Print plate button is not enabled",
-          "Slice the plate first (slice).",
-        );
-      }
-      await this.clickInStrip(at, label);
+    if (open === true) await this.osa.call("close-window", [at.pid, SEND_DIALOG]);
+    const printer = parseDevice((await this.deviceView(at)).items);
+    if (BUSY.has(printer.state)) throw busyError(printer);
+
+    // The button, not its shortcut: in the Preview tab ⌘⇧G also reaches Bambu Studio's ⇧G, "Jump to
+    // Layer", whose box then stays open over the plate (found 2026-12-01).
+    let label = await this.printButton(at);
+    if (label === null) {
+      // The Device tab, which the check above just showed, has no Print plate button.
+      await this.showTab(at, "Preview");
+      label = await this.printButton(at);
     }
+    if (label === null) {
+      throw new BsmError(
+        "NOT_READY",
+        "the Print plate button is not enabled",
+        "Slice the plate first (slice).",
+      );
+    }
+    await this.clickInStrip(at, label);
     const waited = await this.osa.call<{ done: boolean; window: WindowInfo | null }>("wait-window", [
       at.pid,
       SEND_DIALOG,
@@ -410,7 +435,14 @@ export class Studio implements StudioLike {
     const image = await this.shot(at.pid, SEND_DIALOG, rect);
     const dialog = parseSendDialog(await this.screen.ocr(image));
     const token = `${at.pid}-${this.runner.now().toString(36)}`;
-    const stored: StoredPreview = { token, pid: at.pid, rect, dialog, at: this.runner.now() };
+    const stored: StoredPreview = {
+      token,
+      pid: at.pid,
+      rect,
+      dialog,
+      at: this.runner.now(),
+      printer: printer.state,
+    };
     await this.runner.writeText(this.statePath(token), JSON.stringify(stored));
     return { token, pid: at.pid, dialog, image };
   }
@@ -429,6 +461,16 @@ export class Studio implements StudioLike {
     if (this.runner.now() - stored.at > this.opts.previewTtlMs) {
       await this.runner.remove(path);
       throw new BsmError("STALE", "the preview is too old", "Run preview again.");
+    }
+    // Only a preview that found the printer free can lead to a send. Preview refuses otherwise, so this
+    // catches a state file from an older version or written by hand.
+    if (stored.printer === undefined || BUSY.has(stored.printer)) {
+      await this.runner.remove(path);
+      throw new BsmError(
+        "PRINTER_BUSY",
+        "this preview didn't find the printer free",
+        "Nothing is sent while a print runs. Wait until it finishes (status), then preview again.",
+      );
     }
     return stored;
   }
