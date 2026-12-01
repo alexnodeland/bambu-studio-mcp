@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.0](https://github.com/alexnodeland/bambu-studio-mcp/compare/bambu-studio-mcp-v0.1.2...bambu-studio-mcp-v0.2.0) (2026-12-01)
+
+
+### Features
+
+* **send:** Claude Code asks the person before every send, showing the whole job, and the server can rely on that prompt ([db55bc4](https://github.com/alexnodeland/bambu-studio-mcp/commit/db55bc48ca6bf5b7d3b157b339bc260d98549263))
+
 ## [0.1.2](https://github.com/alexnodeland/bambu-studio-mcp/compare/bambu-studio-mcp-v0.1.1...bambu-studio-mcp-v0.1.2) (2026-12-01)
 
 
