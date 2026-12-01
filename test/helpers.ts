@@ -110,6 +110,7 @@ export class FakeScreen implements ScreenLike {
   readonly crops: Array<{ path: string; box: Box }> = [];
   readonly ocrQueue: OcrItem[][] = [];
   readonly colourQueue: Rgb[] = [];
+  readonly coloured: Box[] = [];
 
   async capture(rect: Rect): Promise<string> {
     this.captures.push(rect);
@@ -122,7 +123,8 @@ export class FakeScreen implements ScreenLike {
     return next;
   }
 
-  async colour(path: string): Promise<Rgb> {
+  async colour(path: string, box: Box): Promise<Rgb> {
+    this.coloured.push(box);
     const next = this.colourQueue.shift();
     if (next === undefined) throw new Error(`no colour queued for ${path}`);
     return next;

@@ -111,6 +111,7 @@ describe("slice", () => {
     expect(await studio.slice()).toEqual({ pid: 11, window: "plate", image: "/shot/4.png" });
     expect(osa.named("keystroke")).toEqual([[11, "plate", "r", "command"]]);
     expect(screen.captures[0]).toEqual({ x: PROJECT.x, y: PROJECT.y, w: PROJECT.w, h: 80 });
+    expect(screen.coloured[0]?.x).toBeCloseTo(printButton.x + printButton.w + 0.002);
     expect(screen.captures[3]).toEqual(PROJECT);
   });
 

@@ -215,11 +215,17 @@ export class Studio implements StudioLike {
   }
 
   /** Whether the Print plate button is enabled, which it is once the plate is sliced. */
+  /**
+   * Whether the Print plate button is enabled, which it is once the plate is sliced. Its colour is read
+   * just right of the label, inside the button: over the label itself the white letters wash it out.
+   * A disabled button's grey label isn't recognized at all.
+   */
   private async sliced(at: Located): Promise<boolean> {
     const strip = await this.topStrip(at);
-    const button = strip.items.find((i) => clean(i.t) === "Print plate");
-    if (button === undefined) return false;
-    return isGreen(await this.screen.colour(strip.path, button));
+    const label = strip.items.find((i) => clean(i.t) === "Print plate");
+    if (label === undefined) return false;
+    const beside = { x: label.x + label.w + 0.002, y: label.y, w: 0.005, h: label.h };
+    return isGreen(await this.screen.colour(strip.path, beside));
   }
 
   async slice(target: Target = {}): Promise<Shot> {
