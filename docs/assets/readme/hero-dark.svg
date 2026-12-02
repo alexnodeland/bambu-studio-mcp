@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="400" viewBox="0 0 1280 400" role="img" aria-labelledby="title desc">
+<title id="title">bambu-studio-mcp: drive Bambu Studio on macOS from a CLI or an MCP client</title>
+<desc id="desc">A terminal, then an app window that the tool reads from screenshots, then a person's check, then a 3D printer printing a part layer by layer.</desc>
+<rect width="1280" height="400" rx="24" fill="#0E151B"/>
+<text x="72" y="166" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="54" font-weight="700" fill="#E2E9EE" letter-spacing="-1">bambu-studio-mcp</text>
+<text font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="27" fill="#97A7B2"><tspan x="72" y="220">Drive Bambu Studio on macOS</tspan><tspan x="72" y="256">from a CLI or an MCP client.</tspan></text>
+<text x="72" y="320" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="20" fill="#6CB0EE">open · slice · preview · send</text>
+<rect x="652" y="138" width="138" height="108" rx="10" fill="#16212A" stroke="#E2E9EE" stroke-width="2.5"/>
+<line x1="652" y1="160" x2="790" y2="160" stroke="#E2E9EE" stroke-width="2"/>
+<circle cx="667" cy="149" r="3.6" fill="#2C3A45"/><circle cx="680" cy="149" r="3.6" fill="#2C3A45"/><circle cx="693" cy="149" r="3.6" fill="#2C3A45"/>
+<path d="M668 180 L680 190 L668 200" fill="none" stroke="#6CB0EE" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<line x1="687" y1="201" x2="703" y2="201" stroke="#6CB0EE" stroke-width="3" stroke-linecap="round"/>
+<line x1="668" y1="219" x2="752" y2="219" stroke="#2C3A45" stroke-width="4" stroke-linecap="round"/>
+<line x1="668" y1="232" x2="726" y2="232" stroke="#2C3A45" stroke-width="4" stroke-linecap="round"/>
+<text x="721" y="300" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="17" fill="#97A7B2" text-anchor="middle">you, or an agent</text>
+<line x1="800" y1="192" x2="830" y2="192" stroke="#97A7B2" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="1 7"/><path d="M828 185 L838 192 L828 199" fill="none" stroke="#97A7B2" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="852" y="110" width="186" height="164" rx="10" fill="#16212A" stroke="#E2E9EE" stroke-width="2.5"/>
+<line x1="852" y1="132" x2="1038" y2="132" stroke="#E2E9EE" stroke-width="2"/>
+<circle cx="867" cy="121" r="3.6" fill="#2C3A45"/><circle cx="880" cy="121" r="3.6" fill="#2C3A45"/><circle cx="893" cy="121" r="3.6" fill="#2C3A45"/>
+<rect x="864" y="142" width="26" height="9" rx="4.5" fill="#2C3A45"/>
+<rect x="898" y="142" width="26" height="9" rx="4.5" fill="#2C3A45"/>
+<rect x="932" y="142" width="26" height="9" rx="4.5" fill="#2C3A45"/>
+<rect x="988" y="140" width="38" height="13" rx="6.5" fill="#6CB0EE"/>
+<rect x="982" y="135" width="50" height="23" rx="4" fill="none" stroke="#6CB0EE" stroke-width="1.8" stroke-dasharray="4 3"/>
+<path d="M1014 148 L1014 167 L1019 162 L1023 170 L1026.5 168.5 L1022.5 160.5 L1029 160.5 Z" fill="#16212A" stroke="#E2E9EE" stroke-width="1.8" stroke-linejoin="round"/>
+<path d="M874 250 L988 250 L1012 220 L898 220 Z" fill="#1C3348" stroke="#E2E9EE" stroke-width="2" stroke-linejoin="round"/>
+<line x1="924" y1="238" x2="964" y2="238" stroke="#6CB0EE" stroke-width="3.2" stroke-linecap="round" opacity="1.00"/>
+<line x1="924" y1="232" x2="964" y2="232" stroke="#6CB0EE" stroke-width="3.2" stroke-linecap="round" opacity="0.94"/>
+<line x1="924" y1="226" x2="964" y2="226" stroke="#6CB0EE" stroke-width="3.2" stroke-linecap="round" opacity="0.88"/>
+<line x1="924" y1="220" x2="964" y2="220" stroke="#6CB0EE" stroke-width="3.2" stroke-linecap="round" opacity="0.82"/>
+<line x1="924" y1="214" x2="964" y2="214" stroke="#6CB0EE" stroke-width="3.2" stroke-linecap="round" opacity="0.76"/>
+<line x1="924" y1="208" x2="964" y2="208" stroke="#6CB0EE" stroke-width="3.2" stroke-linecap="round" opacity="0.70"/>
+<line x1="924" y1="202" x2="964" y2="202" stroke="#6CB0EE" stroke-width="3.2" stroke-linecap="round" opacity="0.64"/>
+<line x1="924" y1="196" x2="964" y2="196" stroke="#6CB0EE" stroke-width="3.2" stroke-linecap="round" opacity="0.58"/>
+<path d="M843 117 L843 101 L859 101" fill="none" stroke="#6CB0EE" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1047 117 L1047 101 L1031 101" fill="none" stroke="#6CB0EE" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M843 267 L843 283 L859 283" fill="none" stroke="#6CB0EE" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1047 267 L1047 283 L1031 283" fill="none" stroke="#6CB0EE" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="945.0" y="300" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="17" fill="#97A7B2" text-anchor="middle">Bambu Studio</text>
+<line x1="1056" y1="192" x2="1086" y2="192" stroke="#97A7B2" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="1 7"/><path d="M1084 185 L1094 192 L1084 199" fill="none" stroke="#97A7B2" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="1075" cy="150" r="15" fill="#0E151B" stroke="#F0B44C" stroke-width="2.5"/>
+<path d="M1068 150.5 L1073 155.5 L1082.5 145" fill="none" stroke="#F0B44C" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="1104" y="116" width="120" height="158" rx="10" fill="#16212A" stroke="#E2E9EE" stroke-width="2.5"/>
+<rect x="1116" y="130" width="96" height="114" rx="5" fill="none" stroke="#E2E9EE" stroke-width="1.8"/>
+<line x1="1122" y1="150" x2="1206" y2="150" stroke="#97A7B2" stroke-width="2.2" stroke-linecap="round"/>
+<rect x="1154" y="143" width="20" height="17" rx="3" fill="#16212A" stroke="#E2E9EE" stroke-width="2"/>
+<path d="M1160 160 L1168 160 L1164 167 Z" fill="#E2E9EE"/>
+<line x1="1124" y1="228" x2="1204" y2="228" stroke="#E2E9EE" stroke-width="3" stroke-linecap="round"/>
+<line x1="1146" y1="222" x2="1182" y2="222" stroke="#6CB0EE" stroke-width="3.2" stroke-linecap="round" opacity="1.00"/>
+<line x1="1146" y1="216" x2="1182" y2="216" stroke="#6CB0EE" stroke-width="3.2" stroke-linecap="round" opacity="0.94"/>
+<line x1="1146" y1="210" x2="1182" y2="210" stroke="#6CB0EE" stroke-width="3.2" stroke-linecap="round" opacity="0.88"/>
+<line x1="1146" y1="204" x2="1182" y2="204" stroke="#6CB0EE" stroke-width="3.2" stroke-linecap="round" opacity="0.82"/>
+<line x1="1146" y1="198" x2="1182" y2="198" stroke="#6CB0EE" stroke-width="3.2" stroke-linecap="round" opacity="0.76"/>
+<line x1="1146" y1="192" x2="1182" y2="192" stroke="#6CB0EE" stroke-width="3.2" stroke-linecap="round" opacity="0.70"/>
+<line x1="1146" y1="186" x2="1182" y2="186" stroke="#6CB0EE" stroke-width="3.2" stroke-linecap="round" opacity="0.64"/>
+<line x1="1146" y1="180" x2="1182" y2="180" stroke="#6CB0EE" stroke-width="3.2" stroke-linecap="round" opacity="0.58"/>
+<line x1="1124" y1="259" x2="1150" y2="259" stroke="#2C3A45" stroke-width="4" stroke-linecap="round"/>
+<circle cx="1200" cy="259" r="3.5" fill="#2C3A45"/>
+<text x="1164.0" y="300" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="17" fill="#97A7B2" text-anchor="middle">your printer</text>
+</svg>
