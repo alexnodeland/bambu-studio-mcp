@@ -20,7 +20,7 @@ Once a fix is available, an advisory will be published crediting you, unless you
 
 It controls Bambu Studio on your Mac. It presses Bambu Studio's ⌘R, clicks inside Bambu Studio's windows, closes its Send print job dialog, and takes screenshots of its windows. To do that, the app that runs it needs macOS's Accessibility and Screen Recording permissions.
 
-It runs only macOS's own programs (`osascript`, `screencapture`, `sips`, `open`, `sw_vers` and `defaults`), each with arguments and never through a shell. It makes no network connections of its own and keeps no credentials. Print jobs leave through Bambu Studio, which you are signed in to.
+It runs only macOS's own programs (`osascript`, `screencapture`, `sips`, `open`, `sw_vers`, `defaults`, `stat`, `ps` and `find`), each with arguments and never through a shell. It makes no network connections of its own and keeps no credentials. Print jobs leave through Bambu Studio, which you are signed in to.
 
 Screenshots and previews are kept in `$TMPDIR/bambu-studio-mcp`. As an MCP server, it returns the screenshots to your client, and so to its model: they show your printer's name, your projects and your camera's picture.
 

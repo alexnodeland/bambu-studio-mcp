@@ -78,6 +78,12 @@ Bambu Studio stops the live view after a while and shows a still. `snapshot` pre
 
 No window for the project appeared in two minutes. Bambu Studio may be asking something about the file. Answer it, then carry on: `slice` works on the open project.
 
+### `find-project` finds nothing
+
+It looks in Bambu Studio's recent projects (the ones it opened last) and in folders. Its message names every place it looked. Pass the folder that holds your projects (`folders`, or `--folder`), or set `BAMBU_STUDIO_MCP_PROJECT_DIRS` to it ([Configuration](configuration.md#environment-variables)). A job renamed in the Send print job dialog may show in the history under a name no file has: search with the file's name. A MakerWorld print may have no project on the Mac at all: download the model again from MakerWorld.
+
+macOS may ask once whether the app that runs the tool may read Desktop, Documents or Downloads, when a recent project is there. Without that, those folders find nothing.
+
 ### A project sliced by the command-line slicer opens on stock settings
 
 Bambu Studio loads a project's own settings only when the file names them as changes from a stock preset, in `different_settings_to_system`. Bambu Studio's command-line slicer leaves that list empty, so the app opens the file on stock settings and quietly drops yours. The fabrication plugin's [keep-project-settings](https://github.com/alexnodeland/fabrication/tree/main/plugins/fabrication/skills/keep-project-settings) skill rewrites the list. Check the Send print job dialog's time and grams against what you expect before sending.

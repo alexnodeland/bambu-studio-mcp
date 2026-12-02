@@ -1,3 +1,4 @@
+import { resolve } from "node:path";
 import { type ParseArgsConfig, parseArgs } from "node:util";
 import { BsmError } from "./errors.js";
 import { type ServerOptions, serveStdio } from "./mcp.js";
@@ -34,6 +35,9 @@ Usage: bambu-studio-mcp <command> [options]
   close                     Close a project's window, which ends its Bambu Studio instance.
   history [--query <words>] [--limit <n>]
                             Bambu Studio's Print History, from its Home tab: every print, searchable.
+  find-project <job> [--plate <plate>] [--folder <dir> ...]
+                            A print's project file, by its job name, from Bambu Studio's recent
+                            projects and the folders. Reads files only; open the one you choose.
 
   --pid <n> | --project <title>   which instance, when more than one is open.
 
@@ -51,6 +55,7 @@ export interface CliDeps {
 
 const TARGET = { pid: { type: "string" }, project: { type: "string" } } as const;
 const HISTORY = { ...TARGET, query: { type: "string" }, limit: { type: "string" } } as const;
+const FIND_PROJECT = { plate: { type: "string" }, folder: { type: "string", multiple: true } } as const;
 const SEND = {
   ...TARGET,
   token: { type: "string" },
@@ -132,6 +137,14 @@ export async function main(argv: readonly string[], deps: CliDeps): Promise<numb
           throw usage("history --limit needs a whole number above 0");
         }
         return print(await deps.studio.history(toTarget(values), { query: values.query, limit }));
+      }
+      case "find-project": {
+        const { values, positionals } = parse(rest, FIND_PROJECT);
+        const job = positionals.join(" ");
+        if (job.trim() === "") throw usage("find-project needs the print's job name, from history");
+        // Relative to where the command runs; "~" is left for the search to expand.
+        const folders = values.folder?.map((f) => (f.startsWith("~") ? f : resolve(f)));
+        return print(await deps.studio.findProject({ job, plate: values.plate, folders }));
       }
       case "send": {
         const { values } = parse(rest, SEND);

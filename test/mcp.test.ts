@@ -23,6 +23,7 @@ describe("the MCP server", () => {
       "bambu_cancel",
       "bambu_close",
       "bambu_doctor",
+      "bambu_find_project",
       "bambu_history",
       "bambu_instances",
       "bambu_open",
@@ -34,7 +35,8 @@ describe("the MCP server", () => {
     ]);
     const send = tools.find((t) => t.name === "bambu_send");
     expect(send?.annotations?.destructiveHint).toBe(true);
-    for (const name of ["bambu_doctor", "bambu_instances"]) {
+    // find_project reads files only: never Bambu Studio's window.
+    for (const name of ["bambu_doctor", "bambu_instances", "bambu_find_project"]) {
       expect(tools.find((t) => t.name === name)?.annotations?.readOnlyHint).toBe(true);
     }
     // status and snapshot may click the Device tab (and the camera's play button): not read-only.
@@ -73,6 +75,14 @@ describe("the MCP server", () => {
       { target: { pid: 11, project: undefined }, query: { query: "bin", limit: 3 } },
       false,
     ],
+    [
+      "bambu_find_project",
+      { job: "bins_1x2", plate: "Plate 2 - 1x2", folders: ["~/prints"] },
+      "findProject",
+      { job: "bins_1x2", plate: "Plate 2 - 1x2", folders: ["~/prints"] },
+      false,
+    ],
+    ["bambu_find_project", { job: "bin" }, "findProject", { job: "bin" }, false],
   ])("%s calls %s", async (tool, args, method, arg, image) => {
     const studio = new FakeStudio();
     const r = (await (await connect(studio)).callTool({ name: tool, arguments: args })) as Result;

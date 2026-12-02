@@ -30,7 +30,7 @@ flowchart LR
     screen["src/screen.ts<br/>capture · text · colour · crop"]
     runner["src/runner.ts<br/>the only door to the machine"]
     jxa["jxa/*.js<br/>in osascript"]
-    progs["screencapture · sips · open<br/>sw_vers · defaults"]
+    progs["screencapture · sips · open<br/>sw_vers · defaults<br/>stat · ps · find"]
     app["Bambu Studio"]
 
     client --> front
@@ -52,10 +52,11 @@ flowchart LR
 | `src/screen.ts`            | Screenshots (`screencapture`), text recognition and colour (through `jxa/`), crops (`sips`)                                               |
 | `src/parse.ts`             | Pure functions that pick fields out of recognized text                                                                                    |
 | `src/studio.ts`            | The operations, and the checks before a send                                                                                              |
+| `src/projects.ts`          | Finding a print's project file on disk, for `find-project`. Files only                                                                    |
 | `src/confirm.ts`           | The Mac dialog, in AppleScript's `display dialog`                                                                                         |
 | `src/mcp.ts`, `src/cli.ts` | The MCP server and the CLI                                                                                                                |
 
-The programs it runs are `osascript`, `screencapture`, `sips`, `open`, `sw_vers` and `defaults`, all part of macOS. It opens no network connections of its own.
+The programs it runs are `osascript`, `screencapture`, `sips`, `open`, `sw_vers`, `defaults`, `stat`, `ps` and `find`, all part of macOS. It opens no network connections of its own.
 
 ## The JXA scripts
 
@@ -110,6 +111,16 @@ Labels are read in English. Bambu Studio in another language reads as missing la
 - **Clicks.** Each click is at a point worked out from a screenshot just read, inside a window just checked: the centre of a label, or the middle of the camera view. `click.js` takes the window's place and size as the caller saw them, and refuses with `MOVED` if the window has since moved or changed size, and with `OUTSIDE` if the point isn't inside it. It brings Bambu Studio to the front, then posts a real mouse move, press and release through Quartz (`CGEventPost`). Bambu Studio draws its own controls, which don't take accessibility's press action.
 - **Tabs.** A tab is shown by clicking its label, read in the strip at the top of the window, so nothing else is clicked. `status` and `snapshot` show the Device tab (and its Status page, from the tab's own menu, when the tab was left on Storage, Update or Assistant), `preview` the Preview tab when the Print plate button isn't in the strip, and `slice` the Prepare tab when the Slice plate button isn't: ⌘R from the Device tab leaves no Print plate button to wait for. Text recognition sometimes reads neighbouring tabs as one item, such as "• Preview Pà Device E Profect Calibratio"; the label's box is then cut out of that item in proportion to where the word sits in its text. Tabs are wide, so the click lands on the right one. Over the Home tab, the strip alone has read as noise ("Sà ovia E moget ® Canben" for Device, Project and Calibration): when the strip has no such label, the whole window is read and only the labels at the top count. The Home tab itself is a house icon with no label: `history` clicks 40 % of the way from the window's left edge to Prepare's label, on its line.
 - **The camera.** The play button is clicked in the middle of the camera view, found between its label and the panels beside and below it. When those panels' labels aren't read, the view's right and bottom edges fall back to fixed proportions of the window.
+
+## Finding a print's project
+
+The history says what was printed, not where its file is. Bambu Studio can't help through its window: a MakerWorld print's **Open Model** button did nothing, and the printer's storage page, whose files these are, has Delete and Print buttons next to them that nothing here should ever be near. So `find-project` works from files alone, in [`src/projects.ts`](../src/projects.ts), through the same `Runner`:
+
+- **Bambu Studio's recent projects.** Its settings file, `~/Library/Application Support/BambuStudio/BambuStudio.conf`, is JSON. Its `recent_projects` section maps `"001"`, `"002"` and so on, newest first, to project paths: the projects last opened. The file is read, never written; it holds much else, such as printer access codes, of which nothing is kept or returned.
+- **A search.** `find <folders> -mindepth 1 -maxdepth 4 \( -name '.*' -o -name node_modules \) -prune -o -type f -iname '*.3mf' -print` lists every project below the folders. The job's name is never part of the command: names are matched in TypeScript, so `+`, `.` and spaces mean nothing to a shell or to `find`. A folder find may not read makes it fail after it listed the rest, and what it listed is kept.
+- **Times.** `stat -f %m` on each candidate, as `open` does.
+
+Several candidates come back as they are, best match first: choosing between two plates or two copies of a project is the person's call, not a guess made here. [Tools](tools.md#find-project) has the matching rules.
 
 ## Between preview and send
 

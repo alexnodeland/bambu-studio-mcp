@@ -3,6 +3,7 @@ import { askToSend } from "./confirm.js";
 import { BsmError } from "./errors.js";
 import { Osa, type OsaLike } from "./osa.js";
 import { clean, diffDialogs, parseDevice, parseHistory, parseSendDialog, unmet } from "./parse.js";
+import { findProjects, type ProjectMatches, type ProjectQuery } from "./projects.js";
 import { defaultStateDir, nodeRunner, type Runner } from "./runner.js";
 import { isGreen, Screen, type ScreenLike } from "./screen.js";
 import type {
@@ -168,6 +169,7 @@ export interface StudioLike {
   cancel(target?: Target): Promise<{ closed: boolean }>;
   close(target?: Target): Promise<Closed>;
   history(target?: Target, query?: HistoryQuery): Promise<HistoryResult>;
+  findProject(query: ProjectQuery): Promise<ProjectMatches>;
   base64(path: string): Promise<string>;
 }
 
@@ -655,6 +657,14 @@ export class Studio implements StudioLike {
       if (back !== undefined) await this.clickWeb(at, back);
       last = page.entries.length;
     }
+  }
+
+  /**
+   * The project file of a print from the history, to open again (open): from Bambu Studio's recent projects and a
+   * search of folders. Files only: Bambu Studio's window and the printer are not touched. See src/projects.ts.
+   */
+  findProject(query: ProjectQuery): Promise<ProjectMatches> {
+    return findProjects(this.runner, query);
   }
 
   async status(target: Target = {}): Promise<StatusResult> {
