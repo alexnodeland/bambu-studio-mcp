@@ -1,69 +1,171 @@
-# bambu-studio-mcp
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/hero-dark.svg">
+  <img alt="bambu-studio-mcp: drive Bambu Studio on macOS from a CLI or an MCP client. A terminal, Bambu Studio's window read from screenshots, a person's check, and a printer." src="docs/assets/readme/hero-light.svg" width="100%">
+</picture>
 
-Drive **Bambu Studio on macOS** from a CLI or an MCP client (Claude Code, Claude Desktop, any MCP host):
-open a project, slice the plate, preview the print job, send it, and read the printer's status and camera.
+<p align="center">
+  <a href="https://github.com/alexnodeland/bambu-studio-mcp/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/alexnodeland/bambu-studio-mcp/ci.yml?branch=main&label=CI&logo=githubactions&logoColor=white"></a>
+  <a href="https://github.com/alexnodeland/bambu-studio-mcp/actions/workflows/codeql.yml"><img alt="CodeQL" src="https://img.shields.io/github/actions/workflow/status/alexnodeland/bambu-studio-mcp/codeql.yml?branch=main&label=CodeQL&logo=github&logoColor=white"></a>
+  <a href="https://scorecard.dev/viewer/?uri=github.com/alexnodeland/bambu-studio-mcp"><img alt="OpenSSF Scorecard" src="https://api.scorecard.dev/projects/github.com/alexnodeland/bambu-studio-mcp/badge"></a>
+  <a href="https://www.npmjs.com/package/bambu-studio-mcp"><img alt="npm" src="https://img.shields.io/npm/v/bambu-studio-mcp?logo=npm&logoColor=white&color=1F6FB2"></a>
+  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/github/license/alexnodeland/bambu-studio-mcp?color=1F6FB2"></a>
+</p>
+<p align="center">
+  <img alt="Node.js 20 or later" src="https://img.shields.io/node/v/bambu-studio-mcp?logo=nodedotjs&logoColor=white&color=1F6FB2">
+  <img alt="Platform: macOS" src="https://img.shields.io/badge/platform-macOS-1F6FB2">
+  <img alt="Coverage: 100%" src="https://img.shields.io/badge/coverage-100%25-1F6FB2">
+  <img alt="Types: TypeScript strict" src="https://img.shields.io/badge/types-TypeScript%20strict-1F6FB2?logo=typescript&logoColor=white">
+  <a href="https://www.conventionalcommits.org"><img alt="Conventional Commits" src="https://img.shields.io/badge/commits-conventional-FE5196?logo=conventionalcommits&logoColor=white"></a>
+</p>
 
-It works the way you do, through Bambu Studio's own window. Your printer stays on Bambu Cloud, with no
-LAN-only mode, no Developer Mode and no access code. Jobs go out through Bambu Studio's own channel.
+<p align="center">
+  <b><a href="#-quick-start">Quick start</a></b> ·
+  <b><a href="#-the-tools">Tools</a></b> ·
+  <b><a href="#-how-it-works">How it works</a></b> ·
+  <b><a href="#-safety">Safety</a></b> ·
+  <b><a href="docs/README.md">Docs</a></b> ·
+  <b><a href="#-how-its-built">How it's built</a></b> ·
+  <b><a href="CONTRIBUTING.md">Contributing</a></b>
+</p>
 
-> **Unofficial.** Not made by, affiliated with or endorsed by Bambu Lab. "Bambu Lab" and "Bambu Studio"
-> are their trademarks.
+---
 
-## Why this way
+**bambu-studio-mcp** drives **Bambu Studio on macOS** from a CLI or an MCP client, such as Claude Code or Claude Desktop. It works the way you do, through Bambu Studio's own window.
 
-Since Bambu Lab's 2025 authorization firmware, a third-party tool can only start a print over the LAN
-with the printer in LAN-only mode and Developer Mode, which takes it off Bambu Cloud. This tool asks
-for neither: it automates the app you already use.
+- 📂 **Opens and slices** a `.3mf`, and waits until the plate can be printed.
+- 🧾 **Previews the print job.** It reads Bambu Studio's Send print job dialog back to you: job, time, grams, printer, plate, and which AMS slot feeds each filament.
+- 🖨️ **Sends it**, after reading the dialog again and asking a person, then reports from the Device tab whether the job started.
+- 📊 **Reads the printer:** its state, progress, layer and finish time, and 📷 its camera's picture.
+- ☁️ **Keeps your printer on Bambu Cloud.** No LAN-only mode, no Developer Mode, no access code.
+- 🛑 **Won't prepare a send while a print runs**, and never sends without a person's yes.
+- 🩺 **`doctor` says what it sees:** versions, permissions and open projects.
 
-- Bambu Studio has no scripting interface, and most of its window is drawn by the app itself, so
-  macOS accessibility can't read it.
-- This tool presses Bambu Studio's own shortcut ⌘R to slice, and its Print plate button to open the send dialog. It
-  takes screenshots, reads them with macOS's built-in text recognition (Vision), and clicks only at
-  points it has just read and verified.
-- A screenshot shows only what is on screen. So before each one, the tool checks that Bambu Studio's
-  window is shown whole and not under another app's window. If it isn't (hidden, in Stage Manager's
-  side strip, covered), the tool brings it to the front.
+> [!NOTE]
+> **Early.** bambu-studio-mcp is 0.x and a personal project. It runs one printer every day, and anything may change between releases. It was tested on Bambu Studio 02.09.02.62 and macOS 27.2.1, with one Bambu Lab X2D, and reads Bambu Studio in English only.
+>
+> **Unofficial.** Not made by, affiliated with or endorsed by Bambu Lab. "Bambu Lab" and "Bambu Studio" are their trademarks.
 
-## Safety
+## 🧭 How it works
 
-Sending a job starts a real machine.
+```mermaid
+flowchart LR
+    you["you, or an agent"]
+    tool["bambu-studio-mcp"]
+    app["Bambu Studio's window"]
+    printer["your printer"]
+    you -->|"CLI or MCP"| tool
+    tool -->|"screenshots, read by<br/>macOS text recognition"| app
+    tool -->|"⌘R, and clicks at<br/>points just read"| app
+    app -->|"Bambu Studio's own channel,<br/>through Bambu Cloud"| printer
+```
 
-- **Never while a print runs.** `preview` reads the printer's Device tab first and refuses with
-  `PRINTER_BUSY` while it is printing, preparing or paused, or when its state can't be read (it fails
-  closed). Then it opens nothing and returns no token, and `send` only takes a token from a preview that
-  found the printer free. Bambu Studio's own "printer is busy" notice in the dialog is one more refusal.
-- **Preview, then send.** `preview` reads the Send print job dialog and returns a token. `send` reads
-  the dialog again and refuses if anything changed since: job, printer, plate, time, weight, or which
-  AMS slot feeds which filament. It also refuses if the dialog differs from what you said to `expect`,
-  if it shows a problem, or if Bambu Studio has disabled Send.
-- **A person confirms, every time.**
-  - **In Claude Code:** `bambu_send` is marked `anthropic/requiresUserInteraction`, so Claude Code asks
-    you before every call, whatever its permission mode, with no "don't ask again", and on Remote
-    Control too (you can approve from your phone). A run with nobody to answer is denied. The prompt
-    shows the whole job (`expect`: job, printer, plate, time, grams, slots, materials), and the send
-    refuses unless Bambu Studio's dialog shows exactly that.
-  - **On the Mac:** by default the server also asks in a native macOS dialog ("Only if the bed is
-    clear"), with Cancel as the default; it gives up, as a no, after 120 s. Only a person can turn it
-    off, in the server's own config: `BAMBU_STUDIO_MCP_CONFIRM=client` when the client is Claude Code
-    and its prompt is the confirmation (the fabrication plugin does this), or the CLI's `--yes`.
-    `BAMBU_STUDIO_MCP_ALLOW_UNCONFIRMED=1` still works and does the same for `serve`.
-- **One click, never retried.** It then confirms on the Device tab that the job started.
-- **No other controls.** It doesn't pause, stop, home, move or load anything.
+The tool runs on the Mac beside Bambu Studio. It takes screenshots of Bambu Studio's window and reads them with macOS's built-in text recognition (Vision). It acts with Bambu Studio's own shortcut, ⌘R to slice, and with clicks only at points it has just read, in a window it has just checked. Before each screenshot it makes sure the window is shown whole, and brings it to the front if it's hidden, in Stage Manager's side strip or under another app. Jobs leave through Bambu Studio, as when you click Send yourself.
 
-## Requirements
+<details>
+<summary><b>☁️ Why through the window</b></summary>
 
-- macOS, with Bambu Studio installed in `/Applications`, logged in, and showing your printer.
-- Bambu Studio in **English**. The tool reads its labels.
-- The app that runs this (your terminal, or your MCP client) allowed in **System Settings > Privacy &
-  Security**:
-  - **Accessibility**, to press keys and click;
-  - **Screen & System Audio Recording**, to read the window.
-- Node.js 20 or later.
+<br>
 
-Tested on Bambu Studio 02.09.02.62, macOS 27.2.1, with a Bambu Lab X2D. Other versions may work:
-`bambu-studio-mcp doctor` tells you what it sees.
+Since Bambu Lab's 2025 firmware with [authorization control](https://wiki.bambulab.com/en/software/third-party-integration), software other than Bambu Studio starts a print in one of two ways: through Bambu Connect, Bambu Lab's go-between app, or straight over the network with the printer in Developer Mode, which works only in LAN mode and keeps it off Bambu Cloud. This tool takes neither path. It drives Bambu Studio, which starts prints itself.
 
-## Use it from an MCP client
+The window is how, for two reasons:
+
+- Bambu Studio has no scripting interface.
+- Most of its window is drawn by the app itself, so macOS's accessibility interface can't read it.
+
+So the tool reads screenshots, and clicks where it has just read. [How it works](docs/how-it-works.md) covers the scripts, the reading and the clicks.
+
+</details>
+
+<details>
+<summary><b>🔁 Follow one send through its checks</b></summary>
+
+<br>
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor P as Person
+    participant A as Agent
+    participant S as bambu-studio-mcp
+    participant B as Bambu Studio
+    A->>S: bambu_preview
+    S->>B: read the Device tab
+    Note over S: printing, preparing, paused or unreadable:<br/>PRINTER_BUSY, and nothing opens
+    S->>B: click Print plate, read the Send print job dialog
+    S-->>A: a token, and what the dialog says
+    A->>P: this job, on this printer: is the bed clear?
+    P-->>A: yes
+    A->>S: bambu_send(token, expect)
+    Note over P,S: Claude Code asks the person,<br/>showing the whole job
+    S->>B: read the dialog again
+    Note over S: refuse if the token is used or old, the dialog moved or changed,<br/>it differs from expect, it shows a notice, or Send is disabled
+    S->>P: the Mac dialog, unless set to rely on the client
+    P-->>S: Send
+    S->>B: click Send, once
+    S->>B: read the Device tab
+    S-->>A: started, unconfirmed or not-sent
+```
+
+[Safety](docs/safety.md) goes through each check, and where they end.
+
+</details>
+
+## 🧰 The tools
+
+| MCP tool          | CLI                | What it does                                                                                                        |
+| ----------------- | ------------------ | ------------------------------------------------------------------------------------------------------------------- |
+| `bambu_doctor`    | `doctor`           | Versions, permissions, open instances and warnings. Read-only                                                       |
+| `bambu_instances` | `instances`        | Running Bambu Studio instances (one per open project) and their windows. Read-only                                  |
+| `bambu_open`      | `open <file.3mf>`  | Opens a project and waits for its window                                                                            |
+| `bambu_slice`     | `slice`            | Slices the plate (⌘R) and waits until it can be printed. Returns a screenshot                                       |
+| `bambu_status`    | `status`           | The printer's state, job, progress, layer and finish time, from the Device tab                                      |
+| `bambu_snapshot`  | `snapshot`         | The printer camera's picture. It presses play when Bambu Studio has paused the live view                            |
+| `bambu_preview`   | `preview`          | Refuses while a print runs. Otherwise opens and reads the Send print job dialog, and returns a token. Sends nothing |
+| `bambu_send`      | `send --token <t>` | Sends the previewed job, after the checks and a person's yes                                                        |
+| `bambu_cancel`    | `cancel`           | Closes the Send print job dialog without sending                                                                    |
+
+`bambu-studio-mcp serve` runs the MCP server over stdio. Answers are JSON, and screenshots come back as images over MCP, or as PNG paths from the CLI. With more than one project open, name one by `pid` or `project`. [Tools and commands](docs/tools.md) has every input, answer and refusal.
+
+## 🦺 Safety
+
+Sending a job starts a real machine. A send goes ahead only when all of these hold, in this order:
+
+1. **The printer is free.** `preview` reads the Device tab first. While the printer is printing, preparing or paused, or when its state can't be read, it refuses with `PRINTER_BUSY`: it fails closed, opens nothing and returns no token.
+2. **A fresh preview.** `send` takes only a token from a preview that found the printer free, at most ten minutes old, and only once.
+3. **The same dialog.** `send` reads the dialog again and refuses if anything changed since the preview: job, printer, plate, time, weight, or which AMS slot feeds which filament.
+4. **What was expected.** It refuses when the dialog doesn't match `expect`: job, printer, plate, time, grams, slots and materials. The MCP tool requires all of them.
+5. **No problem shown.** It refuses when the dialog shows a notice, or Bambu Studio has disabled Send.
+6. **A person says yes.**
+   - **In Claude Code,** `bambu_send` carries `_meta["anthropic/requiresUserInteraction"]`. Claude Code asks before every call, even in `acceptEdits`, `auto` and `bypassPermissions` modes, with no "don't ask again"; Remote Control shows the full prompt rather than a one-tap approval; and a `claude -p` run with nobody to answer is denied. The prompt shows the whole job.
+   - **On the Mac,** by default, the server also asks in a native macOS dialog, with Cancel as the default. With no answer in 120 seconds, it counts as no.
+   - **Only a person turns that dialog off:** `BAMBU_STUDIO_MCP_CONFIRM=client` in the server's config, to rely on Claude Code's prompt instead (`BAMBU_STUDIO_MCP_ALLOW_UNCONFIRMED=1` does the same), or the CLI's `--yes`.
+7. **One click.** Send is clicked once, never retried. Then the tool reads the Device tab and reports whether the job started.
+
+There are no tools to pause, stop, move, heat or load anything. And nothing here can see whether the bed is clear: that is the person's word. [Safety](docs/safety.md) covers what an agent can and can't do, and where the checks end.
+
+## 🚀 Quick start
+
+You need macOS, with Bambu Studio in `/Applications`, signed in, showing your printer, and set to English, and Node.js 20 or later. In System Settings > Privacy & Security, allow the app that runs the tool (your terminal, or your MCP client) under **Accessibility** and **Screen & System Audio Recording**. Then check:
+
+```sh
+npx -y bambu-studio-mcp doctor
+```
+
+**In Claude Code, the easy way:** the [fabrication](https://github.com/alexnodeland/fabrication) plugin marketplace bundles this server with skills for designing, slicing and printing parts, and a hook that keeps every print a person's call.
+
+```sh
+claude plugin marketplace add alexnodeland/fabrication
+claude plugin install fabrication@fabrication
+```
+
+**In Claude Code, on its own:**
+
+```sh
+claude mcp add bambu-studio -- npx -y bambu-studio-mcp serve
+```
+
+**In any MCP client,** such as Claude Desktop (`~/Library/Application Support/Claude/claude_desktop_config.json`):
 
 ```json
 {
@@ -73,52 +175,67 @@ Tested on Bambu Studio 02.09.02.62, macOS 27.2.1, with a Bambu Lab X2D. Other ve
 }
 ```
 
-With Claude Code: `claude mcp add bambu-studio -- npx -y bambu-studio-mcp serve`.
-
-| Tool              | What it does                                                                        |
-| ----------------- | ----------------------------------------------------------------------------------- |
-| `bambu_doctor`    | Versions, permissions, instances and warnings. Read-only.                           |
-| `bambu_instances` | Running Bambu Studio instances (one per open project) and their windows. Read-only. |
-| `bambu_open`      | Open a `.3mf` and wait for its window.                                              |
-| `bambu_slice`     | Slice the plate and wait until it can be printed. Returns a screenshot.             |
-| `bambu_status`    | State, job, progress, layer and finish time from the Device tab. Read-only.         |
-| `bambu_snapshot`  | The printer camera's picture. It restarts the live view if Bambu Studio paused it.  |
-| `bambu_preview`   | Open and read the Send print job dialog. Returns a token. Sends nothing.            |
-| `bambu_send`      | Send the previewed job, after the checks and the person's confirmation.             |
-| `bambu_cancel`    | Close the Send print job dialog without sending.                                    |
-
-## Use it from the shell
+**From the shell:**
 
 ```sh
-npx bambu-studio-mcp doctor
 npx bambu-studio-mcp open ~/prints/plate.3mf
 npx bambu-studio-mcp slice
-npx bambu-studio-mcp preview                       # prints a token and the dialog's fields
-npx bambu-studio-mcp send --token <t> --slot A2 --material PLA --plate PEI
+npx bambu-studio-mcp preview      # prints a token and the dialog's fields
+npx bambu-studio-mcp send --token <t> --printer "Workshop X2D" --plate "Textured PEI" --slot A2 --material PLA
 npx bambu-studio-mcp status
 ```
 
-Answers are JSON on stdout, and screenshots are PNG paths in them. With more than one project open,
-pass `--pid` or `--project`.
+> [!TIP]
+> [Getting started](docs/getting-started.md) walks through the permissions, each client and a first print. [Troubleshooting](docs/troubleshooting.md) helps when something doesn't work.
 
-## Projects sliced elsewhere
+## 🧪 How it's built
 
-If you slice with Bambu Studio's command-line slicer, Bambu Studio will load your project's settings
-only if the file names them as changes from a stock preset (`different_settings_to_system`). The CLI
-doesn't write that. Without it, the app opens the file on stock settings and quietly drops your
-changes.
+|     | What holds every change                                                                                                                                                                                               |
+| :-: | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 💯  | **100% coverage** of `src/`: every line, branch, function and statement, with Vitest. Everything that touches the Mac goes through one `Runner`, which the tests replace with fakes, so the whole suite runs on Linux |
+| 🔒  | **TypeScript strict**, with `noUncheckedIndexedAccess` and `exactOptionalPropertyTypes`; **Biome** for lint and formatting; **knip** for unused files, exports and dependencies                                       |
+| 💨  | **A smoke test** starts the built server over stdio, as a client would, and lists its nine tools; **publint** and a dry-run pack check what npm would get                                                             |
+| 🍎  | **The JXA scripts are compiled on macOS** in CI, the only place `osacompile` exists, and `make live` runs the read-only ones against a real Bambu Studio                                                              |
+| 🧾  | **Fixtures are recognized text**, never screenshots, with names replaced. The git hooks refuse images in `test/fixtures/` and run gitleaks                                                                            |
+| 🛡️  | **CodeQL** on every pull request, every push to `main` and every week; **OpenSSF Scorecard** every week; workflows with no default permissions, and actions pinned to commit digests                                  |
+| 📦  | **release-please** writes the changelog from Conventional Commits, and npm's **trusted publishing** releases to npm with provenance, with no token                                                                    |
 
-## Development
+## 💻 Development
 
-See [CONTRIBUTING.md](CONTRIBUTING.md). In short:
+You need [proto](https://moonrepo.dev/proto), which installs the Bun this repository pins (`proto use`), [prek](https://github.com/j178/prek) for the git hooks, and Node.js, which the smoke test and the pack check run (CI uses Node 22).
 
-- `make install`, then `make check`: lint, strict types, tests with **100 % coverage**, knip, build,
-  and an MCP smoke test.
-- `make live` runs read-only checks against your real Bambu Studio.
+```sh
+make install   # dependencies, and the git hooks
+make check     # lint, strict types, tests at 100 % coverage, knip, build and the MCP smoke test: CI's Linux gate
+make jxa       # on a Mac: compile every JXA script
+make live      # on a Mac: doctor and instances against your real Bambu Studio, read-only
+```
 
-## License
+`make help` lists every target. Never test by sending a print. [CONTRIBUTING.md](CONTRIBUTING.md) has the rest.
 
-[MIT](LICENSE)
+## 📚 Documentation
 
-Bambu Lab and Bambu Studio are trademarks of Bambu Lab. This project is not affiliated with or endorsed by
-Bambu Lab.
+The documentation is in [`docs/`](docs/README.md):
+
+- 🚀 [Getting started](docs/getting-started.md): requirements, permissions, each client, and a first print.
+- 🧰 [Tools and commands](docs/tools.md): every tool, what it reads and clicks, and when it refuses.
+- 🦺 [Safety](docs/safety.md): what an agent can and can't do.
+- ⚙️ [Configuration](docs/configuration.md), [Errors](docs/errors.md) and [Troubleshooting](docs/troubleshooting.md).
+- 🔍 [How it works](docs/how-it-works.md): the scripts, the reading and the clicks.
+- 📦 [Releasing](docs/releasing.md): from commits to npm.
+
+## 🤝 Contributing
+
+[CONTRIBUTING.md](CONTRIBUTING.md) covers setup, the checks and what each proves, the rules, and how a change lands and is released. Everyone taking part follows the [code of conduct](CODE_OF_CONDUCT.md).
+
+## 🔒 Security
+
+Report a vulnerability privately, as [SECURITY.md](SECURITY.md) describes, never in a public issue. A way to send a print without a person's yes, or past one of the checks, is one.
+
+## 📄 License
+
+[MIT](LICENSE).
+
+Bambu Lab and Bambu Studio are trademarks of Bambu Lab. This project is not affiliated with or endorsed by Bambu Lab.
+
+<p align="center"><sub>© 2026 Alex Nodeland. Made for one printer, run every day.</sub></p>
