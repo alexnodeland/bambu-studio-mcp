@@ -1,0 +1,112 @@
+# How it works
+
+bambu-studio-mcp works Bambu Studio the way a person does: it looks at the window, reads it, and presses its keys and buttons. This page covers why, and how each part is done.
+
+## Why through the window
+
+Since Bambu Lab's 2025 firmware, which added [authorization control](https://wiki.bambulab.com/en/software/third-party-integration), software other than Bambu Studio starts a print in one of two ways:
+
+- through **Bambu Connect**, Bambu Lab's go-between app, which other software hands a file to;
+- or straight over the network, with the printer in **Developer Mode**, which works only in LAN mode and keeps the printer off Bambu Cloud.
+
+This tool takes neither path. It drives Bambu Studio, which starts prints itself, through its own window. The printer stays on Bambu Cloud as it was, and needs no LAN-only mode, no Developer Mode and no access code. The job goes out the way it does when you click Send.
+
+It works through the window, and reads it from screenshots, for two reasons:
+
+- Bambu Studio has no scripting interface.
+- Most of its window is drawn by the app itself, so macOS's accessibility interface can't read what it shows.
+
+So the tool reads screenshots, with macOS's own text recognition, and presses keys and clicks at points it has just read.
+
+## The parts
+
+```mermaid
+flowchart LR
+    client["MCP client or shell"]
+    front["src/mcp.ts · src/cli.ts"]
+    studio["src/studio.ts<br/>the operations, the send contract"]
+    parse["src/parse.ts<br/>reading the dialog and the Device tab"]
+    screen["src/screen.ts<br/>capture · text · colour · crop"]
+    runner["src/runner.ts<br/>the only door to the machine"]
+    jxa["jxa/*.js<br/>in osascript"]
+    progs["screencapture · sips · open<br/>sw_vers · defaults"]
+    app["Bambu Studio"]
+
+    client --> front
+    front --> studio
+    studio --> parse
+    studio --> screen
+    studio --> runner
+    screen --> runner
+    runner --> jxa
+    runner --> progs
+    jxa --> app
+```
+
+| Path                       | What it is                                                                                                                                |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/runner.ts`            | Everything that touches the machine: running a program (never through a shell), files, the clock. The tests replace it                    |
+| `src/osa.ts`               | Runs `jxa/<name>.js` after `jxa/prelude.js` in `osascript -l JavaScript`. Arguments go to the script's `run(argv)`, never into its source |
+| `jxa/`                     | The JXA (JavaScript for Automation) scripts, one per operation                                                                            |
+| `src/screen.ts`            | Screenshots (`screencapture`), text recognition and colour (through `jxa/`), crops (`sips`)                                               |
+| `src/parse.ts`             | Pure functions that pick fields out of recognized text                                                                                    |
+| `src/studio.ts`            | The operations, and the checks before a send                                                                                              |
+| `src/confirm.ts`           | The Mac dialog, in AppleScript's `display dialog`                                                                                         |
+| `src/mcp.ts`, `src/cli.ts` | The MCP server and the CLI                                                                                                                |
+
+The programs it runs are `osascript`, `screencapture`, `sips`, `open`, `sw_vers` and `defaults`, all part of macOS. It opens no network connections of its own.
+
+## The JXA scripts
+
+| Script            | What it does                                                    | Changes anything?              |
+| ----------------- | --------------------------------------------------------------- | ------------------------------ |
+| `instances.js`    | Every Bambu Studio process, with its windows' titles and places | No                             |
+| `permissions.js`  | Whether this app has Accessibility and Screen Recording         | No                             |
+| `reveal.js`       | Whether a window is shown whole, and brings it forward if not   | Which window is in front       |
+| `wait-window.js`  | Waits for a window to open or close                             | No                             |
+| `ocr.js`          | The text in a PNG, with each line's box                         | No                             |
+| `colour.js`       | The average colour of a box in a PNG                            | No                             |
+| `keystroke.js`    | Presses one shortcut in one instance                            | Yes: ⌘R, to slice              |
+| `click.js`        | One mouse click inside a window                                 | Yes                            |
+| `close-window.js` | Closes a window with its own close button                       | Yes: the Send print job dialog |
+
+### One process per project
+
+Bambu Studio runs one process per open project, all named `BambuStudio`. The scripts address each by its pid. In JXA, a list of processes or windows holds references by name, which all lead to the first instance, so the scripts read properties of the whole collection instead (`.unixId()`, `.windows.name()`) and reach a window by its index.
+
+## Reveal before every screenshot
+
+A screenshot shows only what is on screen. Before each one, `reveal.js` compares two views of the window:
+
+- System Events' view: where the window is and how large;
+- the window server's (`CGWindowListCopyWindowInfo`): where it is drawn, and what is drawn over it.
+
+The window counts as shown when the window server draws it on screen at its own place and size, and no other app's window at or below its layer overlaps it. A window in Stage Manager's side strip is drawn as a small thumbnail, so it doesn't count. A modal dialog, such as Send print job, sits on a higher layer than ordinary windows, and counts as shown there. Menus, the Dock and the menu bar sit higher still, and don't count as covering it.
+
+If the window isn't shown, the script brings Bambu Studio to the front and raises the window (`AXRaise`), then looks again for up to three seconds. If it still isn't shown, the tool refuses with `HIDDEN`: the window may be minimized, or on a display that is off or asleep.
+
+## Reading
+
+- **Screenshots.** `screencapture -x -R x,y,w,h` takes the window's rectangle, in points, from the main display's top left.
+- **Text.** `ocr.js` runs Vision's `VNRecognizeTextRequest` at its accurate level, without language correction. Each line comes back with its box, normalized to the image (0 to 1, from the top left).
+- **Cleaning.** Before matching, each line loses the icons and bullets read in front of a label ("• > Workshop X2D" becomes "Workshop X2D"), and Cyrillic letters that look Latin are turned back into Latin ones ("Х2D" becomes "X2D").
+- **Fields.** [`src/parse.ts`](../src/parse.ts) finds each field by its label and its place. In the Send print job dialog: the job, time and grams in the header; the printer and its model under "Printer"; the plate on the right; each filament's material with its AMS slot below it, between the nozzle labels and the line under them; and lines that read like a problem, less the dialog's usual hints. On the Device tab: the percentage, the stage under it and the job beside the plate's picture in the Printing Progress panel, and the layer, time left, finish time and camera time by their labels.
+- **Colour.** `colour.js` averages a 12 by 6 grid of pixels in a box. Bambu Studio's enabled buttons are green and its disabled ones grey: a box counts as green when its green is at least 30 above both its red and its blue. The Print plate button's colour is read just right of its label, inside the button, since the white letters wash the label itself out. A disabled button's grey label isn't recognized at all.
+- **Crops.** `sips` reads a screenshot's size and crops the camera view out of it.
+
+Labels are read in English. Bambu Studio in another language reads as missing labels: `NOT_FOUND`, `DIALOG`, or fields left `null`.
+
+## Acting
+
+- **Keys.** `slice` is the only keystroke: Bambu Studio's ⌘R. `keystroke.js` sends it only when the instance shows exactly its project window, and only once the instance is in front.
+- **Clicks.** Each click is at a point just read from a screenshot of a window that was just verified, never at a fixed place on screen. `click.js` takes the window's place and size as the caller saw them, and refuses with `MOVED` if the window has since moved or changed size, and with `OUTSIDE` if the point isn't inside it. It brings Bambu Studio to the front, then posts a real mouse move, press and release through Quartz (`CGEventPost`). Bambu Studio draws its own controls, which don't take accessibility's press action.
+- **Tabs.** A tab is shown by clicking its label, read in the strip at the top of the window, so nothing else is clicked.
+- **The camera.** The play button is clicked in the middle of the camera view, found between its label and the panels beside and below it.
+
+## Between preview and send
+
+The CLI runs `preview` and `send` as two processes, so a preview is saved to a file: `$TMPDIR/bambu-studio-mcp/preview-<token>.json`, with the dialog's place, what it said, when, and the printer's state. `send` loads it, checks it, and deletes it just before its one click. [Configuration](configuration.md#where-files-go) has the details.
+
+## Testing it without a Mac
+
+Every effect on the machine goes through the `Runner`, so the tests swap it for a fake: scripted answers for each program, an in-memory file system, a clock that sleeps instantly. The JXA scripts and the screen are faked the same way. The parsers are tested against the recognized text of real captures (`test/fixtures/*.ocr.json`), with names replaced. That is how every line and branch of `src/` is covered on Linux, without Bambu Studio or a printer. The JXA scripts themselves run only in `osascript`: CI compiles them on macOS, and `make live` runs the read-only ones against a real Bambu Studio. [CONTRIBUTING.md](../CONTRIBUTING.md) has the commands.

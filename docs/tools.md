@@ -1,0 +1,216 @@
+# Tools and commands
+
+bambu-studio-mcp has two front doors over one set of operations: nine MCP tools, served by `bambu-studio-mcp serve`, and the same operations as CLI commands. This page covers each one: what it takes, what it returns, what it reads and clicks in Bambu Studio, and when it refuses.
+
+| MCP tool                        | CLI command        | Changes anything?                                 |
+| ------------------------------- | ------------------ | ------------------------------------------------- |
+| [`bambu_doctor`](#doctor)       | `doctor`           | No                                                |
+| [`bambu_instances`](#instances) | `instances`        | No                                                |
+| [`bambu_open`](#open)           | `open <file.3mf>`  | Opens a project in Bambu Studio                   |
+| [`bambu_slice`](#slice)         | `slice`            | Presses ⌘R in Bambu Studio                        |
+| [`bambu_status`](#status)       | `status`           | May click the Device tab's label                  |
+| [`bambu_snapshot`](#snapshot)   | `snapshot`         | May click the camera's play button                |
+| [`bambu_preview`](#preview)     | `preview`          | Switches tabs and opens the Send print job dialog |
+| [`bambu_send`](#send)           | `send --token <t>` | **Starts a print**                                |
+| [`bambu_cancel`](#cancel)       | `cancel`           | Closes the Send print job dialog                  |
+
+Every tool that reads Bambu Studio takes a screenshot of its window first. If the window isn't shown whole (in Stage Manager's side strip, behind another app, or hidden), the tool brings it to the front before the screenshot. [How it works](how-it-works.md#reveal-before-every-screenshot) explains how.
+
+## Answers and errors
+
+**MCP.** Each tool answers with its result as JSON text. A tool whose result has an `image` also sends that PNG as an image block, so the client can show it to the model. A failure is an error result whose text is `{ "code", "message", "hint" }` ([Errors](errors.md)).
+
+**CLI.** Each command prints its result as JSON on stdout. Screenshots are PNG paths in it, under `$TMPDIR/bambu-studio-mcp/`. A failure prints `{ "code", "message", "hint" }` on stderr and exits 1, or 2 for a usage error.
+
+```text
+bambu-studio-mcp <command> [options]
+
+  serve                     Run as an MCP server over stdio.
+  doctor                    Versions, permissions, instances and warnings.
+  instances                 Running Bambu Studio instances and their windows.
+  open <file.3mf>           Open a project and wait for its window.
+  slice                     Slice the plate (⌘R) and wait until it can be printed.
+  status                    The printer's state from the Device tab.
+  snapshot                  The printer camera's picture from the Device tab.
+  preview                   Refuse while a print runs; else open the Send print job dialog,
+                            read it, and print a token.
+  send --token <t>          Send the previewed job, after asking in a native dialog.
+  cancel                    Close the Send print job dialog without sending.
+  help, version
+
+  --pid <n> | --project <title>   which instance, when more than one is open.
+```
+
+## Choosing an instance
+
+Bambu Studio runs one process per open project. `slice`, `status`, `snapshot`, `preview` and `cancel` act on one of them:
+
+- with one instance running, that one;
+- otherwise the one you name, by `pid` (`--pid`) or by its project window's exact title (`--project`), both as `instances` lists them.
+
+With none running they refuse with `NO_INSTANCE`, and with several and no choice, with `AMBIGUOUS`. `send` needs no choice: its token names the instance.
+
+## doctor
+
+What this Mac has, and what it lacks. Read-only.
+
+- **Takes:** nothing.
+- **Reads:** the macOS version (`sw_vers`), Bambu Studio's version from `/Applications/BambuStudio.app` (`defaults read` on its `Info.plist`), whether the app that runs this tool has Accessibility and Screen Recording, and the running instances (only with Accessibility allowed).
+- **Returns:**
+
+  ```json
+  {
+    "macos": "27.2.1",
+    "studio": { "installed": true, "version": "02.09.02.62" },
+    "permissions": { "accessibility": true, "screenRecording": true },
+    "instances": [{ "pid": 48213, "windows": ["plate"] }],
+    "tested": {
+      "studio": ["02.09.02.62"],
+      "macos": ["27.2.1"],
+      "printers": ["Bambu Lab X2D"]
+    },
+    "warnings": []
+  }
+  ```
+
+- **Warns** when Bambu Studio isn't installed there, when its version or macOS's isn't one this was tested on, when a permission is missing, and when several instances are open.
+
+`doctor` doesn't check Bambu Studio's language. It reads labels in English, so set Bambu Studio to English.
+
+## instances
+
+Every running Bambu Studio process and its windows. Read-only.
+
+- **Takes:** nothing.
+- **Returns:** each instance's `pid`, whether it is `frontmost`, and its `windows`, each with its `name` (the title) and its place on screen (`x`, `y`, `w`, `h`, in points). The MCP tool wraps the list as `{ "instances": [...] }`; the CLI prints the list.
+
+## open
+
+Open a project and wait for its window.
+
+- **Takes:** the path of a `.3mf`. Give the MCP tool's `file` as an absolute path: the server's working directory isn't yours.
+- **Does:** `open -a /Applications/BambuStudio.app <file>`, then waits up to two minutes for a window titled with the file's name, less `.3mf`.
+- **Returns:** the instance's `pid` and that `window`.
+- **Refuses:** `NOT_FOUND` when the file doesn't exist; `TIMEOUT` when no such window appeared, often because Bambu Studio is asking something about the file.
+
+## slice
+
+Slice the plate and wait until it can be printed.
+
+- **Takes:** an instance (see [Choosing an instance](#choosing-an-instance)).
+- **Does:** brings the instance to the front and presses ⌘R, Bambu Studio's own shortcut. Every two seconds it then reads the strip at the top of the window, and stops when the Print plate button is enabled (its label is there, and the button beside it is green). It gives up after ten minutes.
+- **Returns:** `pid`, `window` and `image`, a screenshot of the whole window.
+- **Refuses:** `WINDOWS` when the instance shows any window besides its project window, such as an open dialog; `FOCUS` when it can't bring the instance to the front; `TIMEOUT` when the plate didn't become printable, which often means slicing failed.
+
+## status
+
+The printer's state, read from Bambu Studio's Device tab.
+
+- **Takes:** an instance.
+- **Does:** reads the window. If the Device tab isn't showing, it clicks the tab's label in the tab strip, waits a moment and reads again. Nothing else is clicked, and nothing on the printer changes. The MCP tool is marked read-only.
+- **Returns:** `pid`, `image` (the window) and `status`:
+
+  | Field              | What it is                                                                                       |
+  | ------------------ | ------------------------------------------------------------------------------------------------ |
+  | `printer`          | The printer's name, as the Device tab shows it at its top left                                   |
+  | `state`            | `printing`, `preparing`, `paused`, `finished`, `canceled`, `failed`, `idle` or `unknown`         |
+  | `job`              | The job's name, or `null` with no job                                                            |
+  | `stage`            | The stage Bambu Studio shows under the percentage, as it says it (for example "Homing toolhead") |
+  | `percent`          | Progress, 0 to 100                                                                               |
+  | `layer`            | `{ "current", "total" }`                                                                         |
+  | `remaining`        | Time left, as Bambu Studio shows it (for example `1h26min`)                                      |
+  | `finish`           | The estimated finish time, as Bambu Studio shows it                                              |
+  | `cameraCapturedAt` | When the camera's still was taken, when Bambu Studio shows a still rather than live video        |
+
+  `state` comes from the stage's words where it has any (finished, paused, canceled, failed, idle, or a preparing step such as homing, heating or levelling). Without them, a percentage below 100 means `printing`. Without a stage or a percentage, or without the Printing Progress panel, it is `unknown`. Any field it can't read is `null`.
+
+## snapshot
+
+The printer camera's picture, from the Device tab. Look at it to see the bed.
+
+- **Takes:** an instance.
+- **Does:** shows the Device tab as `status` does, and finds the camera view between its "Camera" label, the Control panel and the progress panel. Bambu Studio closes the live view after a while and shows an older still instead. When it says so ("Temporarily closed" or "Non-live image"), the tool clicks once in the middle of the camera view, where its play button is, waits six seconds, and reads again.
+- **Returns:** `pid`, `capturedAt` (when the still was taken, or `null` for a live picture) and `image`, the camera view cropped from the window.
+- **Refuses:** `NOT_FOUND` when there's no camera view on the Device tab.
+
+The picture can still be an older still after the click: `capturedAt` says when it was taken.
+
+## preview
+
+Check that the printer is free, then open and read the Send print job dialog. Sends nothing.
+
+- **Takes:** an instance.
+- **Does, in order:**
+  1. Closes a Send print job dialog that's already open, with its own close button (closing it sends nothing), because it would cover the Device tab.
+  2. Reads the Device tab, as `status` does. If the printer is printing, preparing or paused, or its state can't be read, it stops here with `PRINTER_BUSY`: nothing is opened and no token exists.
+  3. Looks for the enabled Print plate button. If it can't find one (the Device tab, which step 2 may have shown, has none), it clicks the Preview tab's label and looks again.
+  4. Clicks the Print plate button and waits up to 15 seconds for the Send print job dialog.
+  5. Reads the dialog, and saves what it read with a new token, for `send`.
+- **Returns:** `token`, `pid`, `image` (the dialog) and `dialog`:
+
+  | Field                 | What it is                                                                                                                                    |
+  | --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+  | `job`                 | The job's name                                                                                                                                |
+  | `duration`, `seconds` | The print time as the dialog shows it (`1h27m`), and in seconds                                                                               |
+  | `grams`               | The filament weight                                                                                                                           |
+  | `printer`, `model`    | The printer's name, and its model line (for example `Bambu Lab X2D 0.4/0.4mm`)                                                                |
+  | `plate`               | The build plate (for example `Textured PEI`)                                                                                                  |
+  | `filaments`           | Each filament's `nozzle` (`main` or `auxiliary`), `material` and AMS `slot` (`A1` to `D4`, or `Ext`)                                          |
+  | `notices`             | Lines in the dialog that read like a problem: busy, offline, error, mismatch, insufficient and the like. The dialog's usual hints don't count |
+  | `send`                | Where the Send button is, in the dialog's own box, or `null`                                                                                  |
+
+- **Refuses:** `PRINTER_BUSY`; `NOT_READY` when the Print plate button isn't enabled (slice first); `TIMEOUT` when the dialog didn't open; `DIALOG` when what opened isn't the Send print job dialog.
+
+The token is good for ten minutes, for one send.
+
+## send
+
+Press Send in the previewed dialog. **This starts a real print.** Only after `preview`, only for what the person asked for, and only once they have said the bed is clear.
+
+- **Takes:**
+  - `token`, from `preview`;
+  - `expect`, what the dialog must show. The MCP tool requires all of it: `job`, `printer`, `plate`, `duration`, `grams`, `slots` and `materials`. The CLI takes each as an option, and leaves out any you don't pass: `--job`, `--printer`, `--plate`, `--duration 1h27m`, `--grams 56.5`, `--slot A2` and `--material PLA` (repeat these two for each filament);
+  - the CLI's `--yes`, which only a person may pass ([Safety](safety.md#who-can-turn-the-mac-dialog-off)).
+- **Does, in order**, stopping at the first refusal:
+  1. Loads the preview. Refuses with `STALE` when the token is unknown, already used or over ten minutes old, and with `PRINTER_BUSY` when that preview didn't find the printer free.
+  2. Checks that the dialog is still open, at the same place and size. Refuses with `STALE` otherwise.
+  3. Reads the dialog again. Refuses with `MISMATCH` when anything differs from the preview's reading: job, time, grams, printer, model, plate, or which slot feeds which filament.
+  4. Compares it with `expect`. Refuses with `MISMATCH` when it falls short. `job`, `printer` and `plate` match as text the dialog contains, ignoring case; `duration` must be the same, ignoring spaces; `grams` within half a gram; `slots` and `materials` the same lists, in any order.
+  5. Refuses with `NOT_READY` when the dialog shows a notice, or when its Send button is grey (disabled), and with `NOT_FOUND` when it can't see the button.
+  6. Asks the person ([Safety](safety.md#a-person-confirms)). Refuses with `DECLINED` on a no, or after 120 seconds with no answer.
+  7. Uses up the token, and clicks Send, once. It never clicks again.
+  8. Waits up to 90 seconds for the dialog to close, then reads the Device tab.
+- **Returns:** `result`, `job`, `notices`, `status` and `image`:
+
+  | `result`      | Meaning                                                                                                               |
+  | ------------- | --------------------------------------------------------------------------------------------------------------------- |
+  | `started`     | The dialog closed, and the Device tab shows this job printing or preparing. `status` and `image` are the Device tab's |
+  | `unconfirmed` | The dialog closed, but the Device tab doesn't show this job running yet. Look with `status`                           |
+  | `not-sent`    | The dialog was still open 90 seconds after the click. `notices` holds what it said, and `image` shows it              |
+
+A refusal before step 7 leaves the token as it was, so the same preview can be sent once the cause is fixed, within its ten minutes.
+
+## cancel
+
+Close the Send print job dialog without sending.
+
+- **Takes:** an instance.
+- **Does:** clicks the dialog's own close button.
+- **Returns:** `{ "closed": true }`, or `{ "closed": false, "reason": "not open" }`.
+
+It doesn't use up the token, but `send` refuses it with `STALE` while the dialog is closed. Run `preview` again.
+
+## What isn't here
+
+There is no tool to pause, stop or resume a print, to home, move or heat anything, or to load or unload filament. Those stay with the person, on the printer or in Bambu Studio.
+
+## From code
+
+The package also exports what the two front doors are built on: `Studio` (the operations), `createServer` and `serveStdio` (the MCP server), `main` (the CLI), the parsers (`parseSendDialog`, `parseDevice`) and their types. Its version is 0.x, so these may change in any release.
+
+```ts
+import { Studio } from "bambu-studio-mcp";
+
+const studio = Studio.create();
+console.log(await studio.doctor());
+```
