@@ -160,8 +160,8 @@ The printer's state, read from Bambu Studio's Device tab.
 The printer camera's picture, from the Device tab. Look at it to see the bed.
 
 - **Takes:** an instance.
-- **Does:** shows the Device tab as `status` does, and finds the camera view between its "Camera" label, the Control panel and the progress panel. Bambu Studio closes the live view after a while and shows an older still instead. When it says so ("Temporarily closed" or "Non-live image"), the tool clicks once in the middle of the camera view, where its play button is, waits six seconds, and reads again.
-- **Returns:** `pid`, `image` (the camera view cropped from the window), `capturedAt` (when the still was taken) and `camera`:
+- **Does:** shows the Device tab as `status` does, and finds the camera view between its "Camera" label, the Control panel and the progress panel. Bambu Studio closes the live view after a while and shows an older still instead. When it says so, and only then, the tool may click its play button once, wait six seconds, and read again. The button sits just above the print's own pause and stop controls, so the click is guarded (below).
+- **Returns:** `pid`, `image` (the camera view cropped from the window), `capturedAt` (when the still was taken), `play` (`{ "pressed", "why" }`: whether it pressed play, and why or why not) and `camera`:
 
   | Field        | What it is                                                                                                                                |
   | ------------ | ----------------------------------------------------------------------------------------------------------------------------------------- |
@@ -172,7 +172,17 @@ The printer camera's picture, from the Device tab. Look at it to see the bed.
 
 - **Refuses:** `NOT_FOUND` when there's no camera view on the Device tab.
 
-The picture can still be an older still after the click, and a still can be hours old: read `camera.note` before saying what the bed shows. The click happens only on Bambu Studio's own words. When text recognition loses the start of the still's line over the picture (it read "tured at 2026-12-02 17:36:22" on 2026-12-02), the time is still read and the picture reported as a still, but nothing is clicked.
+**The click on the play button** happens only when all of these hold. Otherwise nothing is clicked: `play.why` says which failed, and `camera.note` still says the picture is a still and how old.
+
+1. **Bambu Studio's own words** say the view is closed or a still: "Temporarily closed" or "Non-live image". A capture time read without them ("tured at …") never leads to a click.
+2. **The panel's labels are read:** "Camera" and "Control", whose positions give the camera picture (from 18 points left of "Camera" to 29 points left of "Control", and from 10 points under "Camera" to 62 points above "Printing Progress"), and the "Printing Progress" header, whose position gives the no-go zone. Without any of the three, nothing is clicked, job or no job.
+3. **The button is really there.** Colours are sampled along a cross of 3-point boxes through the picture's middle. The button's chord along each line (dark disc or white triangle, across small gaps) must be 1.2 to 2.3 times its 34-point radius, and their middles give its centre. At that centre the sample must be white (the triangle). Eight samples at 0.75 of the radius must all be dark grey (the disc: brightest channel 72 or less, channels within 16). At least six of eight at 1.45 of the radius must not be (its edge). The click goes to that centre.
+4. **The whole button is inside the camera picture.**
+5. **It is clear of the no-go zone:** everything from 80 points above the Printing Progress header down, across the window (the camera's own toolbar, then the progress panel with its pause, resume and stop controls), and 40 points around the print-control strip when it can be placed.
+
+**Proven only against captures**, not live. The button was found, and the guard passed, in the three 2026-12-02 window captures, which show the same still. The same signature matched in `snapshot`'s own crop of it. A scan of 252 starting points across that picture found no other spot the guard would take for the button. No click has been made with this guard on a real Bambu Studio.
+
+The picture can still be an older still after the click, and a still can be hours old: read `camera.note` before saying what the bed shows. When text recognition loses the start of the still's line over the picture (it read "tured at 2026-12-02 17:36:22" on 2026-12-02), the time is still read and the picture reported as a still, but nothing is clicked.
 
 ## preview
 

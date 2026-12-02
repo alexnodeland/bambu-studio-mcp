@@ -273,3 +273,12 @@ export const AMS_COLOURS: Rgb[] = [
   [99, 99, 103],
   [70, 70, 76], // Ext
 ];
+
+/**
+ * jxa/colour.js's samples of the camera's play button, at the boxes the guard works out from the Device tab's
+ * labels (crossBoxes through the picture's middle, then buttonBoxes at the centre found). The same in all three
+ * 2026-12-02 window captures, which show the same still.
+ */
+export const CAMERA_BUTTON = JSON.parse(
+  readFileSync(new URL("./fixtures/camera-button.colours.json", import.meta.url), "utf8"),
+) as { cross: Rgb[]; button: Rgb[] };

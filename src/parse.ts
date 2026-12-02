@@ -741,3 +741,167 @@ export function readAms(
     feeding,
   };
 }
+
+/** A point in a window, normalized to it. */
+export interface Point {
+  x: number;
+  y: number;
+}
+
+/** The camera's play button: a dark disc 34 points across its radius, with a white triangle in the middle
+ * (Bambu Studio 02.09.02.62, measured on 2026-12-02 captures). */
+const PLAY_R = 34;
+/** The no-go zone's margin above the Printing Progress header, in points: it takes in the camera's own toolbar
+ * (from 62 points above the header) and 18 points of the picture above it. */
+const NO_GO_MARGIN = 80;
+/** Steps of the cross sampled through the camera picture's middle, 3 points apart, either side. */
+const CROSS = 23;
+
+/** Where the camera's play button may be pressed, or why it may not. */
+export interface PlayArea {
+  /** The camera picture's middle, where the button is looked for first. */
+  centre: Point;
+  /** The camera picture, inside its panel. */
+  panel: Box;
+  /** Never clicked: everything from 80 points above the Printing Progress header down, and the print controls. */
+  noGo: Box[];
+}
+
+/**
+ * The camera picture and the zones a click must keep out of, from the Device tab's labels: the picture lies
+ * right of 18 points left of "Camera", left of 29 points left of "Control", from 10 points under "Camera" to
+ * 62 points above "Printing Progress". A string says which label is missing: then nothing is clicked.
+ */
+export function playArea(items: readonly OcrItem[], size: Size): PlayArea | string {
+  const camera = labelled(items, "Camera");
+  const control = labelled(items, "Control");
+  const header = labelled(items, "Printing Progress");
+  if (camera === undefined || control === undefined) {
+    return "the camera panel's edges aren't read (its Camera and Control labels)";
+  }
+  if (header === undefined) {
+    return "the Printing Progress header isn't read, so the print controls under it can't be kept clear";
+  }
+  const left = camera.x - 18 / size.w;
+  const top = camera.y + camera.h + 10 / size.h;
+  const right = control.x - 29 / size.w;
+  const bottom = header.y - 62 / size.h;
+  const zoneTop = header.y - NO_GO_MARGIN / size.h;
+  const noGo: Box[] = [{ x: 0, y: zoneTop, w: 1, h: 1 - zoneTop }];
+  const strip = controlStrip(items, size);
+  if (strip !== null) {
+    // The pause, resume and stop controls sit in this strip; 40 points around it, whatever the zone above says.
+    const first = strip[0] as Box;
+    const last = strip.at(-1) as Box;
+    noGo.push({
+      x: first.x - 40 / size.w,
+      y: first.y - 40 / size.h,
+      w: last.x + last.w - first.x + 80 / size.w,
+      h: first.h + 80 / size.h,
+    });
+  }
+  return {
+    centre: { x: (left + right) / 2, y: (top + bottom) / 2 },
+    panel: { x: left, y: top, w: right - left, h: bottom - top },
+    noGo,
+  };
+}
+
+/** A row then a column of small boxes through a point, 3 points apart, to find the play button's edges. */
+export function crossBoxes(at: Point, size: Size): Box[] {
+  const box = (dx: number, dy: number) => ({
+    x: at.x + (dx - 1.5) / size.w,
+    y: at.y + (dy - 1.5) / size.h,
+    w: 3 / size.w,
+    h: 3 / size.h,
+  });
+  const steps = Array.from({ length: 2 * CROSS + 1 }, (_, k) => (k - CROSS) * 3);
+  return [...steps.map((d) => box(d, 0)), ...steps.map((d) => box(0, d))];
+}
+
+const isDark = ([r, g, b]: Rgb) => Math.max(r, g, b) <= 72 && Math.max(r, g, b) - Math.min(r, g, b) <= 16;
+const isLight = ([r, g, b]: Rgb) => Math.min(r, g, b) >= 190;
+
+/**
+ * The button's run along one line of the cross: from the middle out, dark disc or white triangle, across gaps of
+ * at most two samples (the triangle's soft edges); its two ends, as steps from the middle. Null when the middle
+ * isn't on the button.
+ */
+function run(line: readonly Rgb[]): [number, number] | null {
+  const on = line.map((c) => isDark(c) || isLight(c));
+  if (!on[CROSS]) return null;
+  const end = (dir: 1 | -1) => {
+    let last = CROSS;
+    for (let k = CROSS + dir; k >= 0 && k < on.length && Math.abs(k - last) <= 3; k += dir) {
+      if (on[k]) last = k;
+    }
+    return last - CROSS;
+  };
+  return [end(-1), end(1)];
+}
+
+/**
+ * The play button's centre from the cross's colours: the middle of its chord along the row and along the column,
+ * each 1.2 to 2.3 radii long, as a disc's are. Null when the cross doesn't cross such a disc.
+ */
+export function buttonCentre(at: Point, colours: readonly Rgb[], size: Size): Point | null {
+  const n = 2 * CROSS + 1;
+  const row = run(colours.slice(0, n));
+  const column = run(colours.slice(n, 2 * n));
+  if (row === null || column === null) return null;
+  const long = ([a, b]: [number, number]) => {
+    const length = (b - a + 1) * 3;
+    return length >= 1.2 * PLAY_R && length <= 2.3 * PLAY_R;
+  };
+  if (!long(row) || !long(column)) return null;
+  return {
+    x: at.x + (((row[0] + row[1]) / 2) * 3) / size.w,
+    y: at.y + (((column[0] + column[1]) / 2) * 3) / size.h,
+  };
+}
+
+/** Boxes to sample at and around a button's centre: the centre, eight at 0.75 of its radius, eight at 1.45. */
+export function buttonBoxes(at: Point, size: Size): Box[] {
+  const box = (r: number, k: number) => {
+    const a = (k * Math.PI) / 4;
+    return {
+      x: at.x + (r * Math.cos(a) - 2) / size.w,
+      y: at.y + (r * Math.sin(a) - 2) / size.h,
+      w: 4 / size.w,
+      h: 4 / size.h,
+    };
+  };
+  const ring = (r: number) => Array.from({ length: 8 }, (_, k) => box(r, k));
+  return [box(0, 0), ...ring(0.75 * PLAY_R), ...ring(1.45 * PLAY_R)];
+}
+
+/**
+ * Whether those samples are the play button: white at its centre (the triangle), the dark disc all round it,
+ * and an edge beyond, where at least six of eight samples aren't that dark.
+ */
+export function isPlayButton(colours: readonly Rgb[]): boolean {
+  if (colours.length !== 17) return false;
+  const [centre, ...rings] = colours as [Rgb, ...Rgb[]];
+  const disc = rings.slice(0, 8);
+  const beyond = rings.slice(8);
+  return isLight(centre) && disc.every(isDark) && beyond.filter((c) => !isDark(c)).length >= 6;
+}
+
+/** Why a click at this point isn't allowed, or null: the whole button inside the picture, and out of the no-go
+ * zones. */
+export function playRefusal(at: Point, area: PlayArea, size: Size): string | null {
+  const rx = PLAY_R / size.w;
+  const ry = PLAY_R / size.h;
+  const { panel } = area;
+  if (
+    at.x - rx < panel.x ||
+    at.x + rx > panel.x + panel.w ||
+    at.y - ry < panel.y ||
+    at.y + ry > panel.y + panel.h
+  ) {
+    return "the button found isn't inside the camera picture";
+  }
+  const touches = (z: Box) =>
+    at.x + rx > z.x && at.x - rx < z.x + z.w && at.y + ry > z.y && at.y - ry < z.y + z.h;
+  return area.noGo.some(touches) ? "the button found is too close to the print controls" : null;
+}
