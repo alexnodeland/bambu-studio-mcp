@@ -1,5 +1,7 @@
 import type {
   Closed,
+  HistoryQuery,
+  HistoryResult,
   Opened,
   Preview,
   SendRequest,
@@ -98,6 +100,11 @@ export class FakeStudio implements StudioLike {
   async cancel(target?: Target) {
     this.note("cancel", target);
     return { closed: true };
+  }
+
+  async history(target?: Target, query?: HistoryQuery): Promise<HistoryResult> {
+    this.note("history", { target, query });
+    return { pid: 11, total: 0, complete: true, matched: 0, entries: [] };
   }
 
   async close(target?: Target): Promise<Closed> {

@@ -2,19 +2,22 @@ import { join } from "node:path";
 import { askToSend } from "./confirm.js";
 import { BsmError } from "./errors.js";
 import { Osa, type OsaLike } from "./osa.js";
-import { clean, diffDialogs, parseDevice, parseSendDialog, unmet } from "./parse.js";
+import { clean, diffDialogs, parseDevice, parseHistory, parseSendDialog, unmet } from "./parse.js";
 import { defaultStateDir, nodeRunner, type Runner } from "./runner.js";
 import { isGreen, Screen, type ScreenLike } from "./screen.js";
 import type {
   Box,
   DeviceStatus,
   Expect,
+  HistoryEntry,
   Instance,
   OcrItem,
   PrinterState,
   Rect,
   SendDialog,
   Target,
+  WebArea,
+  WebItem,
   WindowInfo,
 } from "./types.js";
 
@@ -28,6 +31,21 @@ const BUSY: ReadonlySet<PrinterState> = new Set(["printing", "preparing", "pause
 const DIALOGS: ReadonlySet<string> = new Set([SEND_DIALOG, "Keyboard Shortcuts"]);
 /** Height of the strip under the title bar that holds the tabs and the Slice and Print buttons, in points. */
 const TOP_STRIP = 80;
+/** The Home tab's pages are titled this: always its menu, and in some instances its content beside it too. */
+const HOME_MENU = "homepage";
+const HOME_TIMEOUT_MS = 10_000;
+const HISTORY_TIMEOUT_MS = 20_000;
+
+/**
+ * The Home tab's menu and its content, when the Home tab shows: the menu is the leftmost page titled "homepage",
+ * the content the page to its right. Titles alone can't tell them apart (both are "homepage" in some instances),
+ * and the Device tab has small web pages of its own, untitled.
+ */
+function homePages(areas: readonly WebArea[]): { menu: WebArea; content: WebArea | undefined } | null {
+  const menu = areas.filter((a) => a.name === HOME_MENU).sort((a, b) => a.x - b.x)[0];
+  if (menu === undefined) return null;
+  return { menu, content: areas.find((a) => a !== menu && a.x >= menu.x + menu.w - 2) };
+}
 
 /** The versions this was written and tested against. Others may work; `doctor` says so. */
 export const TESTED = { studio: ["02.09.02.62"], macos: ["27.2.1"], printers: ["Bambu Lab X2D"] } as const;
@@ -111,6 +129,23 @@ export interface SendResult {
   image: string;
 }
 
+export interface HistoryResult {
+  pid: number;
+  /** Prints the page listed. */
+  total: number;
+  /** The page said it had no more to load; false means older prints may be missing. */
+  complete: boolean;
+  /** How many matched the query, before the limit. */
+  matched: number;
+  entries: HistoryEntry[];
+}
+
+export interface HistoryQuery {
+  /** Words that must all appear in a print's title, plate, printer, start, result or "own"/"makerworld". */
+  query?: string | undefined;
+  limit?: number | undefined;
+}
+
 export interface Doctor {
   macos: string;
   studio: { installed: boolean; version: string | null };
@@ -132,6 +167,7 @@ export interface StudioLike {
   send(request: SendRequest): Promise<SendResult>;
   cancel(target?: Target): Promise<{ closed: boolean }>;
   close(target?: Target): Promise<Closed>;
+  history(target?: Target, query?: HistoryQuery): Promise<HistoryResult>;
   base64(path: string): Promise<string>;
 }
 
@@ -156,6 +192,13 @@ function busyError(status: DeviceStatus): BsmError {
     what,
     "Nothing is sent while a print runs. Wait until it finishes (status), then preview again.",
   );
+}
+
+/** Everything a history query's words are looked for in, lowercased. */
+function haystack(e: HistoryEntry): string {
+  return [e.title, e.plate, e.printer, e.started, e.duration, e.result ?? "", e.own ? "own" : "makerworld"]
+    .join(" ")
+    .toLowerCase();
 }
 
 /** ps's elapsed time, "[[dd-]hh:]mm:ss", in milliseconds; null when it doesn't read as one. */
@@ -414,10 +457,36 @@ export class Studio implements StudioLike {
       const path = await this.shot(at.pid, at.window.name, at.window);
       return { path, items: await this.screen.ocr(path) };
     };
+    const isStatus = (v: { items: OcrItem[] }) =>
+      v.items.some((i) => clean(i.t) === "Printing Progress" || clean(i.t) === "Camera");
     const first = await look();
-    if (first.items.some((i) => clean(i.t) === "Printing Progress" || clean(i.t) === "Camera")) return first;
+    if (isStatus(first)) return first;
     await this.showTab(at, "Device");
+    const second = await look();
+    if (isStatus(second)) return second;
+    // The Device tab remembers its page: left on Storage, Update or Assistant, its Status page is a click in
+    // its own menu on the left (found 2026-12-02).
+    const menu = second.items.find((i) => clean(i.t) === "Status" && i.x < 0.2);
+    if (menu === undefined) return second;
+    await this.clickIn(at, at.window, menu);
+    await this.runner.sleep(1_500);
     return look();
+  }
+
+  /** One click at the centre of a box read in a picture of `rect`, a part of the window. */
+  private async clickIn(at: Located, rect: Rect, box: Box): Promise<void> {
+    const { window } = at;
+    const point = centre(rect, box);
+    await this.osa.call("click", [
+      at.pid,
+      window.name,
+      window.x,
+      window.y,
+      window.w,
+      window.h,
+      point.x,
+      point.y,
+    ]);
   }
 
   /** One click on something read in the window's top strip, at its centre. */
@@ -442,6 +511,19 @@ export class Studio implements StudioLike {
     const strip = read ?? (await this.topStrip(at));
     const tab = labelIn(strip.items, name);
     if (tab === undefined) {
+      // The strip alone sometimes reads as noise ("Sà ovia E moget ® Canben" for Device, Project and
+      // Calibration, over the Home tab, 2026-12-02); the whole window, read at once, reads it right.
+      const whole = await this.screen.ocr(await this.shot(at.pid, at.window.name, at.window));
+      const top = TOP_STRIP / at.window.h;
+      const found = labelIn(
+        whole.filter((i) => i.y + i.h <= top),
+        name,
+      );
+      if (found !== undefined) {
+        await this.clickIn(at, at.window, found);
+        await this.runner.sleep(1_500);
+        return;
+      }
       throw new BsmError(
         "NOT_FOUND",
         `cannot find the ${name} tab`,
@@ -450,6 +532,99 @@ export class Studio implements StudioLike {
     }
     await this.clickInStrip(at, tab);
     await this.runner.sleep(1_500);
+  }
+
+  /** The window's web pages (the Home tab's), from accessibility: exact text and places. Nothing is clicked. */
+  private async webAreas(at: Located): Promise<WebArea[]> {
+    return (await this.osa.call<{ areas: WebArea[] }>("web-text", [at.pid, at.window.name])).areas;
+  }
+
+  /** One click at the centre of something read from accessibility, in global points. */
+  private async clickWeb(at: Located, item: WebItem): Promise<void> {
+    await this.clickIn(at, { x: 0, y: 0, w: 1, h: 1 }, item);
+  }
+
+  /**
+   * The Home tab, shown if it isn't already, and its web pages. Its tab is the house icon left of Prepare,
+   * which has no label and no shortcut: the click goes 40 % of the way from the window's left edge to
+   * Prepare's label, on that label's line, where only the icon is. Then the Home tab's menu must show.
+   */
+  private async showHome(at: Located): Promise<WebArea> {
+    const first = homePages(await this.webAreas(at));
+    if (first !== null) return first.menu;
+    const prepare = labelIn((await this.topStrip(at)).items, "Prepare");
+    if (prepare === undefined) {
+      throw new BsmError(
+        "NOT_FOUND",
+        "cannot find the Prepare tab, beside the Home tab",
+        "Bambu Studio must be in English (see doctor), and its window must show the project with its tabs.",
+      );
+    }
+    const strip = { x: at.window.x, y: at.window.y, w: at.window.w, h: TOP_STRIP };
+    await this.clickIn(at, strip, { x: prepare.x * 0.4, y: prepare.y, w: 0, h: prepare.h });
+    // A new instance loads its Home pages the first time they show, which can take a few seconds.
+    const deadline = this.runner.now() + HOME_TIMEOUT_MS;
+    for (;;) {
+      await this.runner.sleep(this.opts.pollMs);
+      const home = homePages(await this.webAreas(at));
+      if (home !== null) return home.menu;
+      if (this.runner.now() >= deadline) {
+        throw new BsmError("NOT_FOUND", "the Home tab didn't show", "Look at Bambu Studio's window.");
+      }
+    }
+  }
+
+  /**
+   * Bambu Studio's Print History: every print on the account, read from the Home tab's Print History page.
+   * It shows the Home tab, opens that page from the tab's menu, and goes back to the list if a print's own
+   * page is open (its "return" button). Nothing else is clicked, and nothing on the printer changes.
+   */
+  async history(target: Target = {}, q: HistoryQuery = {}): Promise<HistoryResult> {
+    const at = await this.locate(target);
+    await this.alone(at, "read the history");
+    const menu = (await this.showHome(at)).items.filter((i) => i.t === "Print History");
+    if (menu.length !== 1) {
+      throw new BsmError(
+        "NOT_FOUND",
+        "the Home tab's menu has no Print History",
+        "Bambu Studio shows it when it is logged in to your Bambu account and Preferences has print history on.",
+      );
+    }
+    await this.clickWeb(at, menu[0] as WebItem);
+    const deadline = this.runner.now() + HISTORY_TIMEOUT_MS;
+    let last = -1;
+    for (;;) {
+      await this.runner.sleep(this.opts.pollMs);
+      const items = homePages(await this.webAreas(at))?.content?.items ?? [];
+      const page = parseHistory(items);
+      const back = items.find((i) => i.role === "button" && i.t === "return");
+      const settled =
+        back === undefined && (page.complete || (page.entries.length > 0 && page.entries.length === last));
+      if (settled || this.runner.now() >= deadline) {
+        if (!settled && page.entries.length === 0) {
+          throw new BsmError(
+            "TIMEOUT",
+            "the Print History page didn't load",
+            "Look at Bambu Studio's Home tab.",
+          );
+        }
+        const words = (q.query ?? "")
+          .toLowerCase()
+          .split(/\s+/)
+          .filter((w) => w !== "");
+        const found = page.entries.filter((e) => words.every((w) => haystack(e).includes(w)));
+        return {
+          pid: at.pid,
+          total: page.entries.length,
+          complete: page.complete,
+          matched: found.length,
+          entries: found.slice(0, q.limit ?? 50),
+        };
+      }
+      // A print's own page is open: back to the list.
+      if (back !== undefined) await this.clickWeb(at, back);
+      last = page.entries.length;
+    }
   }
 
   async status(target: Target = {}): Promise<StatusResult> {

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { Studio, type StudioOptions, TESTED } from "../src/studio.js";
-import type { Instance, OcrItem } from "../src/types.js";
+import type { Instance, OcrItem, WebArea, WebItem } from "../src/types.js";
 import {
   DIALOG,
   FakeOsa,
@@ -236,9 +236,47 @@ describe("status", () => {
     expect(x).toBeLessThan(0.229);
   });
 
+  test("reads the whole window for the tab when the strip alone reads as noise", async () => {
+    const { studio, screen, osa } = setup({ osa: { click: { clicked: true } } });
+    // From a real strip over the Home tab, 2026-12-02. A "Device" further down the window doesn't count.
+    const noise = [item("• Prepare", 0.036, 0.52), item("Sà ovia E moget ® Canben", 0.153, 0.5, 0.185, 0.3)];
+    const whole = [item("Device", 0.5, 0.5), item("Få Device", 0.17, 0.03, 0.04, 0.019)];
+    screen.ocrQueue.push([item("Prepare", 0.04, 0.03)], noise, whole, fixture("device-printing"));
+    expect((await studio.status()).status.state).toBe("preparing");
+    const [args] = osa.named("click");
+    expect(args?.[6]).toBeCloseTo(PROJECT.x + 0.19 * PROJECT.w);
+    expect(args?.[7]).toBeCloseTo(PROJECT.y + (0.03 + 0.0095) * PROJECT.h);
+  });
+
+  test("opens the Status page from the Device tab's menu when the tab shows another page", async () => {
+    const { studio, screen, osa } = setup({ osa: { click: { clicked: true } } });
+    const storage = [
+      item("Status", 0.02, 0.104, 0.022, 0.012),
+      item("Storage", 0.02, 0.141),
+      item("Model", 0.19, 0.08),
+    ];
+    screen.ocrQueue.push([item("Prepare", 0.04, 0.03)], strip(), storage, fixture("device-printing"));
+    expect((await studio.status()).status.state).toBe("preparing");
+    const clicks = osa.named("click");
+    expect(clicks).toHaveLength(2);
+    expect(clicks[1]?.[6]).toBeCloseTo(PROJECT.x + 0.031 * PROJECT.w);
+    expect(clicks[1]?.[7]).toBeCloseTo(PROJECT.y + 0.11 * PROJECT.h);
+  });
+
+  test("gives back what it read when the Device tab shows neither", async () => {
+    const { studio, screen, osa } = setup({ osa: { click: { clicked: true } } });
+    screen.ocrQueue.push([item("Prepare", 0.04, 0.03)], strip(), [item("Update", 0.02, 0.176)]);
+    expect((await studio.status()).status.state).toBe("unknown");
+    expect(osa.named("click")).toHaveLength(1);
+  });
+
   test("needs to find that tab", async () => {
     const { studio, screen } = setup();
-    screen.ocrQueue.push([item("Prepare", 0.04, 0.03)], [item("Prepare", 0.04, 0.4)]);
+    screen.ocrQueue.push(
+      [item("Prepare", 0.04, 0.03)],
+      [item("Prepare", 0.04, 0.4)],
+      [item("Prepare", 0.04, 0.01)],
+    );
     await expect(studio.status()).rejects.toMatchObject({ code: "NOT_FOUND" });
   });
 
@@ -432,6 +470,166 @@ describe("preview", () => {
     screen.ocrQueue.push(fixture("device-canceled"), strip(printButton));
     screen.colourQueue.push(GREEN);
     await expect(studio.preview()).rejects.toMatchObject({ code: "TIMEOUT" });
+  });
+});
+
+const wtext = (t: string, x = PROJECT.x + 400, y = PROJECT.y + 300, w = 100, h = 20): WebItem => ({
+  role: "text",
+  t,
+  x,
+  y,
+  w,
+  h,
+});
+const printHistory = wtext("Print History", PROJECT.x + 50, PROJECT.y + 1204, 90, 20);
+const menu = (
+  items: WebItem[] = [wtext("Library", PROJECT.x + 50, PROJECT.y + 174), printHistory],
+): WebArea => ({
+  name: "homepage",
+  x: PROJECT.x,
+  y: PROJECT.y + 68,
+  w: 224,
+  h: 1222,
+  items,
+});
+const content = (items: WebItem[]): WebArea => ({
+  name: "",
+  x: PROJECT.x + 224,
+  y: PROJECT.y + 68,
+  w: 1642,
+  h: 1222,
+  items,
+});
+const back: WebItem = { role: "button", t: "return", x: PROJECT.x + 284, y: PROJECT.y + 88, w: 78, h: 36 };
+const card = (title: string, started: string, result: string, own = false): WebItem[] => [
+  ...(own ? [wtext("Gcode")] : []),
+  wtext(title),
+  wtext("30min"),
+  wtext("Workshop X2D(X2D)"),
+  wtext("Plate 1"),
+  wtext(`(${started})`),
+  wtext(result),
+];
+const list = (...extra: WebItem[]): WebArea =>
+  content([
+    wtext("Print History"),
+    ...card("storage-bin-x2", "2026/12/02 10:12", "Success", true),
+    ...card("Desk Cable Clip", "2026/11/30 08:41", "Canceled"),
+    ...extra,
+  ]);
+const done = wtext("No more data");
+
+function historySetup(pages: Array<WebArea[]>, options: Partial<StudioOptions> = {}) {
+  let n = 0;
+  const t = setup({
+    osa: {
+      click: { clicked: true },
+      "web-text": () => ({ areas: pages[Math.min(n++, pages.length - 1)] }),
+    },
+    options,
+  });
+  return t;
+}
+
+describe("history", () => {
+  test("shows Home by its house icon, opens Print History, backs out of a print's page and reads the list", async () => {
+    const panel = content([wtext("210"), wtext("/")]); // the Device tab's own small web page
+    const { studio, screen, osa } = historySetup([
+      [panel],
+      [menu(), content([back, wtext("Model Name")])],
+      [menu(), content([back, wtext("Model Name")])],
+      [menu(), list(done)],
+    ]);
+    screen.ocrQueue.push(strip());
+    const r = await studio.history({ pid: 11 });
+    expect(r).toMatchObject({ pid: 11, total: 2, complete: true, matched: 2 });
+    expect(r.entries.map((e) => [e.title, e.own, e.started, e.result])).toEqual([
+      ["storage-bin-x2", true, "2026-12-02 10:12", "success"],
+      ["Desk Cable Clip", false, "2026-11-30 08:41", "canceled"],
+    ]);
+    const clicks = osa.named("click");
+    expect(clicks).toHaveLength(3);
+    // The house icon: 40 % of the way to Prepare's label (x 0.04 of the strip), on its line.
+    expect(clicks[0]?.[6]).toBeCloseTo(PROJECT.x + 0.4 * 0.04 * PROJECT.w);
+    expect(clicks[0]?.[7]).toBeCloseTo(PROJECT.y + (0.4 + 0.01) * 80);
+    expect(clicks[1]?.slice(6)).toEqual([printHistory.x + 45, printHistory.y + 10]);
+    expect(clicks[2]?.slice(6)).toEqual([back.x + 39, back.y + 18]);
+  });
+
+  test("uses the Home tab already showing, and keeps the prints that have every word, up to a limit", async () => {
+    const spare = card("Spare part", "2026/11/29 09:00", "").filter((i) => i.t !== ""); // a card with no result
+    const pages = [[menu()], [menu(), list(...spare, done)]];
+    const all = await historySetup(pages).studio.history({}, { query: "  WORKSHOP plate  ", limit: 1 });
+    expect(all).toMatchObject({ total: 3, matched: 3 });
+    expect(all.entries).toHaveLength(1);
+    const maker = await historySetup(pages).studio.history({}, { query: "makerworld" });
+    expect(maker.entries.map((e) => e.title)).toEqual(["Desk Cable Clip", "Spare part"]);
+    const spareOne = await historySetup(pages).studio.history({}, { query: "spare" });
+    expect(spareOne.entries).toEqual([expect.objectContaining({ title: "Spare part", result: null })]);
+    const own = await historySetup(pages).studio.history({}, { query: "own 2026-12-02" });
+    expect(own.entries.map((e) => e.title)).toEqual(["storage-bin-x2"]);
+    const none = await historySetup(pages).studio.history({}, { query: "failed" });
+    expect(none).toMatchObject({ matched: 0, entries: [] });
+  });
+
+  test("waits for a new instance's Home pages, both titled homepage there, and tells them apart by place", async () => {
+    const both = { ...list(done), name: "homepage" };
+    const { studio, screen } = historySetup([[], [], [menu(), both]]);
+    screen.ocrQueue.push(strip());
+    expect(await studio.history()).toMatchObject({ total: 2, complete: true });
+  });
+
+  test("reads nothing from Home pages that went away, and goes on waiting", async () => {
+    const r = await historySetup([[menu()], [], [menu()], [menu(), list(done)]]).studio.history();
+    expect(r).toMatchObject({ total: 2, complete: true });
+  });
+
+  test("takes a list that stopped growing as all there is, and says it may not be", async () => {
+    const r = await historySetup([[menu(), list()]]).studio.history();
+    expect(r).toMatchObject({ total: 2, complete: false });
+  });
+
+  test("returns what loaded when time runs out, and fails when nothing did", async () => {
+    let n = 0;
+    const growing = setup({
+      osa: {
+        click: { clicked: true },
+        "web-text": () => ({
+          areas: [menu(), n++ % 2 === 0 ? list() : list(...card("Third", "2026/11/29 09:00", "Success"))],
+        }),
+      },
+    });
+    expect(await growing.studio.history()).toMatchObject({ complete: false });
+    await expect(historySetup([[menu(), content([])]]).studio.history()).rejects.toMatchObject({
+      code: "TIMEOUT",
+      message: "the Print History page didn't load",
+    });
+  });
+
+  test("needs Print History in the Home tab's menu", async () => {
+    await expect(historySetup([[menu([wtext("Library")])]]).studio.history()).rejects.toMatchObject({
+      code: "NOT_FOUND",
+      message: "the Home tab's menu has no Print History",
+    });
+  });
+
+  test("needs the Prepare tab to find the house icon, and Home to show once it is clicked", async () => {
+    const noPrepare = historySetup([[]]);
+    noPrepare.screen.ocrQueue.push([item("Device", 0.18, 0.4)]);
+    await expect(noPrepare.studio.history()).rejects.toMatchObject({ code: "NOT_FOUND" });
+    expect(noPrepare.osa.named("click")).toEqual([]);
+    const stuck = historySetup([[]]);
+    stuck.screen.ocrQueue.push(strip());
+    await expect(stuck.studio.history()).rejects.toMatchObject({
+      code: "NOT_FOUND",
+      message: "the Home tab didn't show",
+    });
+  });
+
+  test("refuses with a dialog open, before clicking anything", async () => {
+    const t = setup({ instances: [instance(11, PROJECT, DIALOG)] });
+    await expect(t.studio.history({ pid: 11 })).rejects.toMatchObject({ code: "WINDOWS" });
+    expect(t.osa.named("click")).toEqual([]);
   });
 });
 

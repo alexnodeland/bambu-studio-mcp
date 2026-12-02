@@ -32,6 +32,8 @@ Usage: bambu-studio-mcp <command> [options]
        [--yes]                                      skip the native dialog
   cancel                    Close the Send print job dialog without sending.
   close                     Close a project's window, which ends its Bambu Studio instance.
+  history [--query <words>] [--limit <n>]
+                            Bambu Studio's Print History, from its Home tab: every print, searchable.
 
   --pid <n> | --project <title>   which instance, when more than one is open.
 
@@ -48,6 +50,7 @@ export interface CliDeps {
 }
 
 const TARGET = { pid: { type: "string" }, project: { type: "string" } } as const;
+const HISTORY = { ...TARGET, query: { type: "string" }, limit: { type: "string" } } as const;
 const SEND = {
   ...TARGET,
   token: { type: "string" },
@@ -122,6 +125,14 @@ export async function main(argv: readonly string[], deps: CliDeps): Promise<numb
       case "cancel":
       case "close":
         return print(await deps.studio[command](toTarget(parse(rest, TARGET).values)));
+      case "history": {
+        const { values } = parse(rest, HISTORY);
+        const limit = values.limit === undefined ? undefined : Number(values.limit);
+        if (limit !== undefined && !(Number.isInteger(limit) && limit > 0)) {
+          throw usage("history --limit needs a whole number above 0");
+        }
+        return print(await deps.studio.history(toTarget(values), { query: values.query, limit }));
+      }
       case "send": {
         const { values } = parse(rest, SEND);
         if (values.token === undefined) throw usage("send needs --token, from preview");

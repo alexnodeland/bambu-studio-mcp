@@ -59,21 +59,28 @@ The programs it runs are `osascript`, `screencapture`, `sips`, `open`, `sw_vers`
 
 ## The JXA scripts
 
-| Script            | What it does                                                    | Changes anything?                                               |
-| ----------------- | --------------------------------------------------------------- | --------------------------------------------------------------- |
-| `instances.js`    | Every Bambu Studio process, with its windows' titles and places | No                                                              |
-| `permissions.js`  | Whether this app has Accessibility and Screen Recording         | No                                                              |
-| `reveal.js`       | Whether a window is shown whole, and brings it forward if not   | Which window is in front                                        |
-| `wait-window.js`  | Waits for a window to open or close                             | No                                                              |
-| `ocr.js`          | The text in a PNG, with each line's box                         | No                                                              |
-| `colour.js`       | The average colour of a box in a PNG                            | No                                                              |
-| `keystroke.js`    | Presses one shortcut in one instance                            | Yes: ⌘R, to slice                                               |
-| `click.js`        | One mouse click inside a window                                 | Yes                                                             |
-| `close-window.js` | Closes a window with its own close button                       | Yes: the Send print job dialog, or a project's window (`close`) |
+| Script            | What it does                                                     | Changes anything?                                               |
+| ----------------- | ---------------------------------------------------------------- | --------------------------------------------------------------- |
+| `instances.js`    | Every Bambu Studio process, with its windows' titles and places  | No                                                              |
+| `permissions.js`  | Whether this app has Accessibility and Screen Recording          | No                                                              |
+| `reveal.js`       | Whether a window is shown whole, and brings it forward if not    | Which window is in front                                        |
+| `wait-window.js`  | Waits for a window to open or close                              | No                                                              |
+| `ocr.js`          | The text in a PNG, with each line's box                          | No                                                              |
+| `colour.js`       | The average colour of a box in a PNG                             | No                                                              |
+| `keystroke.js`    | Presses one shortcut in one instance                             | Yes: ⌘R, to slice                                               |
+| `click.js`        | One mouse click inside a window                                  | Yes                                                             |
+| `close-window.js` | Closes a window with its own close button                        | Yes: the Send print job dialog, or a project's window (`close`) |
+| `web-text.js`     | The text and buttons of a window's web pages, from accessibility | No                                                              |
 
 ### One process per project
 
 Bambu Studio runs one process per open project, all named `BambuStudio`. The scripts address each by its pid. In JXA, a list of processes or windows holds references by name, which all lead to the first instance, so the scripts read properties of the whole collection instead (`.unixId()`, `.windows.name()`) and reach a window by its index.
+
+### Web pages read from accessibility
+
+Bambu Studio draws most of its window itself, so the tool reads it from screenshots. Its Home tab is the exception: a pair of web pages, the menu on the left (titled `homepage`) and the content beside it. `web-text.js` walks the window's accessibility tree, read-only, and returns each web area with its frame and the static texts and buttons in it, with theirs, in document order. That text is exact, and a page's whole list comes at once, scrolled or not. The Device tab's small control panel is a web page too, which is why `history` looks for the `homepage` area, not for any web area, to tell whether the Home tab shows.
+
+`history` clicks at the centre of what accessibility placed, through `click.js` like every other click.
 
 ## Reveal before every screenshot
 
@@ -101,7 +108,7 @@ Labels are read in English. Bambu Studio in another language reads as missing la
 
 - **Keys.** `slice` is the only keystroke: Bambu Studio's ⌘R. `keystroke.js` sends it only when the instance shows exactly its project window, and only once the instance is in front.
 - **Clicks.** Each click is at a point worked out from a screenshot just read, inside a window just checked: the centre of a label, or the middle of the camera view. `click.js` takes the window's place and size as the caller saw them, and refuses with `MOVED` if the window has since moved or changed size, and with `OUTSIDE` if the point isn't inside it. It brings Bambu Studio to the front, then posts a real mouse move, press and release through Quartz (`CGEventPost`). Bambu Studio draws its own controls, which don't take accessibility's press action.
-- **Tabs.** A tab is shown by clicking its label, read in the strip at the top of the window, so nothing else is clicked. `status` and `snapshot` show the Device tab, `preview` the Preview tab when the Print plate button isn't in the strip, and `slice` the Prepare tab when the Slice plate button isn't: ⌘R from the Device tab leaves no Print plate button to wait for. Text recognition sometimes reads neighbouring tabs as one item, such as "• Preview Pà Device E Profect Calibratio"; the label's box is then cut out of that item in proportion to where the word sits in its text. Tabs are wide, so the click lands on the right one.
+- **Tabs.** A tab is shown by clicking its label, read in the strip at the top of the window, so nothing else is clicked. `status` and `snapshot` show the Device tab (and its Status page, from the tab's own menu, when the tab was left on Storage, Update or Assistant), `preview` the Preview tab when the Print plate button isn't in the strip, and `slice` the Prepare tab when the Slice plate button isn't: ⌘R from the Device tab leaves no Print plate button to wait for. Text recognition sometimes reads neighbouring tabs as one item, such as "• Preview Pà Device E Profect Calibratio"; the label's box is then cut out of that item in proportion to where the word sits in its text. Tabs are wide, so the click lands on the right one. Over the Home tab, the strip alone has read as noise ("Sà ovia E moget ® Canben" for Device, Project and Calibration): when the strip has no such label, the whole window is read and only the labels at the top count. The Home tab itself is a house icon with no label: `history` clicks 40 % of the way from the window's left edge to Prepare's label, on its line.
 - **The camera.** The play button is clicked in the middle of the camera view, found between its label and the panels beside and below it. When those panels' labels aren't read, the view's right and bottom edges fall back to fixed proportions of the window.
 
 ## Between preview and send

@@ -177,6 +177,23 @@ export function createServer(studio: StudioLike, options: ServerOptions = { conf
   );
 
   server.registerTool(
+    "bambu_history",
+    {
+      title: "Search the print history",
+      description:
+        'Bambu Studio\'s Print History: every print on the Bambu account, newest first, with its title, print time, printer, plate, start and result, and own (sliced from a project of yours) or a MakerWorld model\'s. Read exactly from the Home tab\'s Print History page, which this shows. `query` keeps the prints whose fields contain all its words (such as "gridfinity success" or "2026-12-01"). Nothing on the printer changes.',
+      inputSchema: {
+        ...target,
+        query: z.string().optional().describe("Words that must all appear in a print's fields."),
+        limit: z.number().int().positive().optional().describe("At most this many prints (default 50)."),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false },
+    },
+    ({ pid, project, query, limit }) =>
+      answer(studio, () => studio.history({ pid, project }, { query, limit })),
+  );
+
+  server.registerTool(
     "bambu_close",
     {
       title: "Close a project",

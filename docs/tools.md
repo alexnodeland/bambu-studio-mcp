@@ -1,6 +1,6 @@
 # Tools and commands
 
-bambu-studio-mcp has two front doors over one set of operations: ten MCP tools, served by `bambu-studio-mcp serve`, and the same operations as CLI commands. This page covers each one: what it takes, what it returns, what it reads and clicks in Bambu Studio, and when it refuses.
+bambu-studio-mcp has two front doors over one set of operations: eleven MCP tools, served by `bambu-studio-mcp serve`, and the same operations as CLI commands. This page covers each one: what it takes, what it returns, what it reads and clicks in Bambu Studio, and when it refuses.
 
 | MCP tool                        | CLI command        | Changes anything?                                 |
 | ------------------------------- | ------------------ | ------------------------------------------------- |
@@ -14,6 +14,7 @@ bambu-studio-mcp has two front doors over one set of operations: ten MCP tools, 
 | [`bambu_send`](#send)           | `send --token <t>` | **Starts a print**                                |
 | [`bambu_cancel`](#cancel)       | `cancel`           | Closes the Send print job dialog                  |
 | [`bambu_close`](#close)         | `close`            | Closes a project's window, ending its instance    |
+| [`bambu_history`](#history)     | `history`          | Clicks the Home tab and its Print History         |
 
 Every tool that reads Bambu Studio takes a screenshot of its window first. If the window isn't shown whole (in Stage Manager's side strip, behind another app, or hidden), the tool brings it to the front before the screenshot. [How it works](how-it-works.md#reveal-before-every-screenshot) explains how.
 
@@ -38,6 +39,8 @@ bambu-studio-mcp <command> [options]
   send --token <t>          Send the previewed job, after asking in a native dialog.
   cancel                    Close the Send print job dialog without sending.
   close                     Close a project's window, which ends its Bambu Studio instance.
+  history [--query <words>] [--limit <n>]
+                            Bambu Studio's Print History, from its Home tab: every print, searchable.
   help, version
 
   --pid <n> | --project <title>   which instance, when more than one is open.
@@ -45,7 +48,7 @@ bambu-studio-mcp <command> [options]
 
 ## Choosing an instance
 
-Bambu Studio runs one process per open project. `slice`, `status`, `snapshot`, `preview`, `cancel` and `close` act on one of them:
+Bambu Studio runs one process per open project. `slice`, `status`, `snapshot`, `preview`, `cancel`, `close` and `history` act on one of them:
 
 - with one instance running, that one;
 - otherwise the one you name, by `pid` (`--pid`) or by its project window's exact title (`--project`), both as `instances` lists them.
@@ -214,6 +217,29 @@ Close a project's window, which ends that Bambu Studio instance. Bambu Studio st
 - **Refuses:** `WINDOWS` when another window of the instance is open, before clicking anything; `DIALOG` when a window opens on the way out, such as a question whether to save: that question is the person's, and the tool never answers it; `TIMEOUT` when the window stays, which may be a question shown inside it.
 
 Nothing on the printer changes: a print that is running goes on, and any other instance can read its status. A project opened and sliced but not changed in Bambu Studio closes without a question (seen with 02.09.02.62).
+
+## history
+
+Every print on the Bambu account, from Bambu Studio's Print History, and a search through them.
+
+- **Takes:** an instance; `query`, words that must all appear in a print's fields (case doesn't matter); `limit`, at most this many prints (50 if not given).
+- **Does:** refuses first if the instance has any window besides its project window. Then it shows the Home tab if it isn't showing: the tab is a house icon with no label and no shortcut, so the click goes 40 % of the way from the window's left edge to the Prepare tab's label, on that label's line, and the Home tab's menu page must then be there. It clicks Print History in that menu, and **return** if a print's own page is open, until the list shows. The list is read from accessibility, not from a screenshot: the Home tab is made of web pages, whose text the accessibility tree gives exactly, the whole list at once, with no scrolling. It waits up to 20 seconds for the page to say it has no more data, or for the list to stop growing.
+- **Returns:** `pid`; `total`, the prints the page listed; `complete`, whether the page said it has no more to load; `matched`, how many met the query before the limit; and `entries`, newest first, each with:
+
+  | Field      | What it is                                                                                                         |
+  | ---------- | ------------------------------------------------------------------------------------------------------------------ |
+  | `title`    | The model's or project's name                                                                                      |
+  | `own`      | `true` when sliced from a project of your own (the card's "Gcode" badge), `false` for a MakerWorld model's profile |
+  | `duration` | The print time as shown: `1.1h`, `30min`, `16s`                                                                    |
+  | `printer`  | The printer's name                                                                                                 |
+  | `plate`    | `Plate 1`, or `Plate 2 - 1x2` with the plate's name                                                                |
+  | `started`  | When it started, `2026-12-02 10:12`, in the app's local time                                                       |
+  | `result`   | `success`, `canceled`, `printing`, `failed`, or `null` when the card shows none                                    |
+
+  A query's words are looked for in the title, plate, printer, start, print time, result, and `own` or `makerworld`: `gridfinity success`, `2026-12-01`, `makerworld canceled`.
+- **Refuses:** `WINDOWS` when another window of the instance is open; `NOT_FOUND` when the Prepare tab isn't found beside the house icon, when the Home tab doesn't show, or when its menu has no Print History (Bambu Studio shows it when it is logged in to a Bambu account and Preferences has print history on); `TIMEOUT` when the page lists nothing in 20 seconds.
+
+It leaves the window on the Home tab; `status` and the others go back to the tab they need. Nothing on the printer changes. A print's own page (opened by clicking its card) has more, such as the build plate and the filaments with their grams and AMS slots; reading it isn't a tool yet. Its **Open Model** button, on MakerWorld prints, did nothing in Bambu Studio 02.09.02.62.
 
 ## What isn't here
 
