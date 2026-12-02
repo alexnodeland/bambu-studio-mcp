@@ -659,6 +659,22 @@ describe("send", () => {
     });
   });
 
+  test.each([
+    ["a letter misread", "pcie-box-test-plate", "ocie-box-test-plate", "started"],
+    ["a letter dropped", "pcie-box-test-plate", "pcie-box-tst-plate", "started"],
+    ["a letter added", "pcie-box-test-plate", "pcie-box-test-plates", "started"],
+    ["two letters misread", "pcie-box-test-plate", "ocie-box-tesl-plate", "unconfirmed"],
+    ["a digit different", "pcie-box-plate-2", "pcie-box-plate-3", "unconfirmed"],
+  ])("with %s, the dialog's %s and the Device tab's %s: %s", async (_, dialogJob, deviceJob, result) => {
+    const rename = (to: string) => (i: OcrItem) => (i.t === "pcie-box-test-plate" ? { ...i, t: to } : i);
+    const dialog = fixture("send-dialog").map(rename(dialogJob));
+    const runner = new FakeRunner({ osascript: "button returned:Send, gave up:false" });
+    const { studio, screen, preview } = await previewed({ runner }, dialog);
+    screen.ocrQueue.push(dialog, printing.map(rename(deviceJob)));
+    screen.colourQueue.push(GREEN);
+    expect((await studio.send({ token: preview.token })).result).toBe(result);
+  });
+
   test("never counts a job as started when the Device tab shows none", async () => {
     const runner = new FakeRunner({ osascript: "button returned:Send, gave up:false" });
     const { studio, screen, preview } = await previewed({ runner });

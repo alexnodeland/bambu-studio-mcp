@@ -187,13 +187,28 @@ function labelIn(items: readonly OcrItem[], name: string): OcrItem | undefined {
 }
 
 /**
- * Whether the Device tab's job is the dialog's. The dialog's name has an edit pencil after it, which text
- * recognition has read as a word of its own ("...-x2 2", 2026-12-02), so one name may be the other with a word
- * more. This only reports whether a sent job started; it guards nothing.
+ * Whether the Device tab's job is the dialog's. Text recognition misreads both: the dialog's edit pencil after the
+ * name as a word of its own ("...-x2 2"), and a letter ("ocie-box-plate-3" for "pcie-box-plate-3"), both 2026-12-02.
+ * So the names match without a trailing word, or one letter apart. Never one digit apart: "plate-2" isn't
+ * "plate-3". This only reports whether a sent job started; it guards nothing, and a send only goes to a free printer.
  */
 function sameJob(device: string | null, dialog: string | null): boolean {
   if (device === null || dialog === null) return false;
-  return device === dialog || dialog.startsWith(`${device} `) || device.startsWith(`${dialog} `);
+  const bare = (s: string) => s.replace(/ \S+$/, "");
+  const names = [device, bare(device)];
+  return [dialog, bare(dialog)].some((d) => names.some((n) => n === d || oneLetterApart(n, d)));
+}
+
+/** Two strings one letter apart (a letter changed, added or dropped), where that letter isn't a digit. */
+function oneLetterApart(a: string, b: string): boolean {
+  if (Math.abs(a.length - b.length) > 1 || a === b) return false;
+  let i = 0;
+  while (i < Math.min(a.length, b.length) && a[i] === b[i]) i++;
+  const tail = (s: string, n: number) => s.slice(i + n);
+  const changed = [a[i], b[i]].filter((c): c is string => c !== undefined);
+  if (changed.some((c) => /\d/.test(c))) return false;
+  if (a.length === b.length) return tail(a, 1) === tail(b, 1);
+  return a.length > b.length ? tail(a, 1) === tail(b, 0) : tail(a, 0) === tail(b, 1);
 }
 
 function centre(rect: Rect, box: Box): { x: number; y: number } {
