@@ -276,6 +276,22 @@ export class Studio implements StudioLike {
 
   async slice(target: Target = {}): Promise<Shot> {
     const at = await this.locate(target);
+    // ⌘R slices from the Prepare or Preview tab. The Device tab, where status, snapshot and preview leave the
+    // window, has no Print plate button to wait for, so slicing from it timed out (found 2026-12-02). Unless
+    // the strip shows Slice plate, the Prepare tab is shown first, and before that click any dialog refuses.
+    const others = (await this.instances())
+      .find((i) => i.pid === at.pid)
+      ?.windows.map((w) => w.name)
+      .filter((name) => name !== at.window.name);
+    if (others !== undefined && others.length > 0) {
+      throw new BsmError(
+        "WINDOWS",
+        `expected only the window '${at.window.name}', found ${JSON.stringify([at.window.name, ...others])}`,
+        "Close the dialog (cancel closes the send dialog), then slice again.",
+      );
+    }
+    const strip = await this.topStrip(at);
+    if (!strip.items.some((i) => clean(i.t) === "Slice plate")) await this.showTab(at, "Prepare", strip);
     await this.osa.call("keystroke", [at.pid, at.window.name, "r", "command"]);
     const deadline = this.runner.now() + this.opts.sliceTimeoutMs;
     for (;;) {
@@ -320,9 +336,10 @@ export class Studio implements StudioLike {
     ]);
   }
 
-  /** A tab of the window, shown by clicking its label in the tab strip, so nothing else is clicked. */
-  private async showTab(at: Located, name: string): Promise<void> {
-    const strip = await this.topStrip(at);
+  /** A tab of the window, shown by clicking its label in the tab strip (read now, or just read), so nothing
+   * else is clicked. */
+  private async showTab(at: Located, name: string, read?: { items: OcrItem[] }): Promise<void> {
+    const strip = read ?? (await this.topStrip(at));
     const tab = strip.items.find((i) => clean(i.t).endsWith(name));
     if (tab === undefined) {
       throw new BsmError(

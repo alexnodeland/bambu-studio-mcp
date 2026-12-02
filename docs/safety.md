@@ -7,7 +7,7 @@ Sending a job starts a real machine: it heats, moves and lays down plastic, on w
 Through the nine tools, an agent can:
 
 - read Bambu Studio's state, versions and windows (`doctor`, `instances`);
-- open a `.3mf` and slice it (`open`, `slice`);
+- open a `.3mf` and slice it (`open`, `slice`), which may click the Prepare tab;
 - read the printer's state and its camera (`status`, `snapshot`), which may click the Device tab and the camera's play button;
 - open, read and close the Send print job dialog (`preview`, `cancel`);
 - ask to send a previewed job (`send`), which only goes ahead once a person says yes.

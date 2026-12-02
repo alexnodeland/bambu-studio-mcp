@@ -101,7 +101,7 @@ Labels are read in English. Bambu Studio in another language reads as missing la
 
 - **Keys.** `slice` is the only keystroke: Bambu Studio's ⌘R. `keystroke.js` sends it only when the instance shows exactly its project window, and only once the instance is in front.
 - **Clicks.** Each click is at a point worked out from a screenshot just read, inside a window just checked: the centre of a label, or the middle of the camera view. `click.js` takes the window's place and size as the caller saw them, and refuses with `MOVED` if the window has since moved or changed size, and with `OUTSIDE` if the point isn't inside it. It brings Bambu Studio to the front, then posts a real mouse move, press and release through Quartz (`CGEventPost`). Bambu Studio draws its own controls, which don't take accessibility's press action.
-- **Tabs.** A tab is shown by clicking its label, read in the strip at the top of the window, so nothing else is clicked.
+- **Tabs.** A tab is shown by clicking its label, read in the strip at the top of the window, so nothing else is clicked. `status` and `snapshot` show the Device tab, `preview` the Preview tab when the Print plate button isn't in the strip, and `slice` the Prepare tab when the Slice plate button isn't: ⌘R from the Device tab leaves no Print plate button to wait for.
 - **The camera.** The play button is clicked in the middle of the camera view, found between its label and the panels beside and below it. When those panels' labels aren't read, the view's right and bottom edges fall back to fixed proportions of the window.
 
 ## Between preview and send

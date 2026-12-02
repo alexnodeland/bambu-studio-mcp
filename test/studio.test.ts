@@ -45,6 +45,7 @@ const strip = (...extra: OcrItem[]): OcrItem[] => [
   ...extra,
 ];
 const printButton = item("Print plate", 0.95, 0.45, 0.04, 0.2);
+const slicePlate = item("Slice plate", 0.87, 0.4, 0.04, 0.37);
 const previewTab = item("Preview", 0.11, 0.4, 0.04, 0.2);
 
 describe("locate", () => {
@@ -111,13 +112,41 @@ describe("open", () => {
 describe("slice", () => {
   test("presses ⌘R and waits until Print plate turns green", async () => {
     const { studio, osa, screen } = setup({ osa: { keystroke: { ok: true } } });
-    screen.ocrQueue.push(strip(), strip(printButton), strip(printButton));
+    screen.ocrQueue.push(strip(slicePlate), strip(), strip(printButton), strip(printButton));
     screen.colourQueue.push(GREY, GREEN);
-    expect(await studio.slice()).toEqual({ pid: 11, window: "plate", image: "/shot/4.png" });
+    expect(await studio.slice()).toEqual({ pid: 11, window: "plate", image: "/shot/5.png" });
+    expect(osa.named("click")).toEqual([]); // Slice plate showed: already on Prepare or Preview
     expect(osa.named("keystroke")).toEqual([[11, "plate", "r", "command"]]);
     expect(screen.captures[0]).toEqual({ x: PROJECT.x, y: PROJECT.y, w: PROJECT.w, h: 80 });
     expect(screen.coloured[0]?.x).toBeCloseTo(printButton.x + printButton.w + 0.002);
-    expect(screen.captures[3]).toEqual(PROJECT);
+    expect(screen.captures[4]).toEqual(PROJECT);
+  });
+
+  test("shows the Prepare tab first when the window is on the Device tab", async () => {
+    const { studio, osa, screen, runner } = setup({
+      osa: { keystroke: { ok: true }, click: { clicked: true } },
+    });
+    screen.ocrQueue.push(strip(), strip(printButton));
+    screen.colourQueue.push(GREEN);
+    expect(await studio.slice()).toMatchObject({ pid: 11, window: "plate" });
+    const acts = osa.calls.filter((c) => c.name === "click" || c.name === "keystroke");
+    expect(acts.map((c) => c.name)).toEqual(["click", "keystroke"]);
+    const prepare = strip()[0] as OcrItem;
+    expect(acts[0]?.args.slice(0, 6)).toEqual([11, "plate", PROJECT.x, PROJECT.y, PROJECT.w, PROJECT.h]);
+    expect(acts[0]?.args[6]).toBeCloseTo(PROJECT.x + (prepare.x + prepare.w / 2) * PROJECT.w);
+    expect(runner.slept).toContain(1_500);
+    expect(screen.captures).toHaveLength(3); // the strip is read once for the tab, not again to click it
+  });
+
+  test("refuses an open dialog before clicking or pressing anything", async () => {
+    const { studio, osa, screen } = setup({ instances: [instance(11, PROJECT, DIALOG)] });
+    await expect(studio.slice({ pid: 11 })).rejects.toMatchObject({
+      code: "WINDOWS",
+      message: `expected only the window 'plate', found ["plate","Send print job"]`,
+    });
+    expect(osa.named("click")).toEqual([]);
+    expect(osa.named("keystroke")).toEqual([]);
+    expect(screen.captures).toEqual([]);
   });
 
   test("gives up when slicing doesn't finish", async () => {
@@ -125,7 +154,7 @@ describe("slice", () => {
       osa: { keystroke: { ok: true } },
       options: { sliceTimeoutMs: 1_500 },
     });
-    screen.ocrQueue.push(strip(), strip());
+    screen.ocrQueue.push(strip(slicePlate), strip(), strip());
     await expect(studio.slice()).rejects.toMatchObject({ code: "TIMEOUT" });
   });
 });
