@@ -5,7 +5,16 @@ import type { Rgb, ScreenLike } from "../src/screen.js";
 import type { Box, Instance, OcrItem, Rect } from "../src/types.js";
 
 /** Real text recognition of real Bambu Studio captures, with the printer's name replaced. */
-export function fixture(name: "send-dialog" | "device-printing" | "device-canceled"): OcrItem[] {
+export function fixture(
+  name:
+    | "send-dialog"
+    | "send-dialog-a3"
+    | "device-printing"
+    | "device-printing-a3"
+    | "device-printing-layer0"
+    | "device-downloading"
+    | "device-canceled",
+): OcrItem[] {
   return JSON.parse(
     readFileSync(new URL(`./fixtures/${name}.ocr.json`, import.meta.url), "utf8"),
   ) as OcrItem[];

@@ -20,8 +20,8 @@ import type {
 
 const LEADING_NOISE = /^[^\p{L}\p{N}]+/u;
 
-/** Drop the icons and bullets text recognition reads before a label ("• > Workshop" → "Workshop"). */
-/** Letters text recognition sometimes reads from another script that look Latin ("Workshop Х2D", Cyrillic Х). */
+/** Letters text recognition sometimes reads from another script that look Latin ("Workshop Х2D", Cyrillic Х),
+ * and Cyrillic Ze, which looks like a 3 ("АЗ" for the slot A3). */
 const LOOKALIKES: Readonly<Record<string, string>> = {
   А: "A",
   В: "B",
@@ -34,6 +34,8 @@ const LOOKALIKES: Readonly<Record<string, string>> = {
   С: "C",
   Т: "T",
   Х: "X",
+  // Cyrillic Ze, read for a 3 in an AMS slot's name: the Send dialog's "A3" chip read as "АЗ~" (2026-12-02).
+  З: "3",
   а: "a",
   е: "e",
   о: "o",
@@ -45,7 +47,7 @@ const LOOKALIKES: Readonly<Record<string, string>> = {
 const LOOKALIKE = new RegExp(`[${Object.keys(LOOKALIKES).join("")}]`, "g");
 
 /** Drop the icons and bullets text recognition reads before a label ("• > Workshop" → "Workshop"), and
- * turn look-alike letters back into Latin. */
+ * turn look-alike letters back into Latin (and Ze into a 3). */
 export function clean(text: string): string {
   return text
     .replace(LOOKALIKE, (c) => LOOKALIKES[c] as string)
@@ -145,6 +147,7 @@ export function parseSendDialog(items: readonly OcrItem[]): SendDialog {
     .filter((t) => WARNING.test(t) && !BENIGN.some((b) => b.test(t)));
 
   const sendLabel = items.find((i) => clean(i.t) === "Send" && i.y > 0.8);
+  const messages = messagesOf(items, sendLabel?.y ?? 1);
   const send: Box | null = sendLabel
     ? { x: sendLabel.x, y: sendLabel.y, w: sendLabel.w, h: sendLabel.h }
     : null;
@@ -160,8 +163,43 @@ export function parseSendDialog(items: readonly OcrItem[]): SendDialog {
     plate: plate ? clean(plate.t).replace(/\s*(\.\.\.|…)$/, "") : null,
     filaments,
     notices,
+    messages,
     send,
   };
+}
+
+/** The print options' rows: their labels, and their Auto, On and Off buttons (read alone or several at once). */
+const OPTION =
+  /^(?:Timelapse|Flow Dynamics|Auto Bed Leveling|Nozzle Offset|(?:Auto|On|Off)(?: (?:Auto|On|Off))*$)/;
+
+/**
+ * What the dialog says between its print options and its Send button: Bambu Studio's orange notes, such as
+ * "If the filament/nozzle of the main extruder hasn't changed, the last calibration value will be reused. …".
+ * Each note is one string, its wrapped lines joined. The "Don't show again" link under a note isn't one.
+ */
+function messagesOf(items: readonly OcrItem[], bottom: number): string[] {
+  const options = items.filter((i) => OPTION.test(clean(i.t)));
+  if (options.length === 0) return [];
+  const top = Math.max(...options.map((i) => i.y + i.h));
+  const lines = items
+    .filter((i) => i.y >= top && i.y + i.h <= bottom && !/^Don't show again/i.test(clean(i.t)))
+    .sort(byY);
+  const notes: Array<{ text: string; last: OcrItem }> = [];
+  for (const line of lines) {
+    const text = clean(line.t);
+    if (text === "") continue;
+    const prev = notes.at(-1);
+    // A wrapped line starts where its note's first line did, right under the line before it.
+    if (
+      prev !== undefined &&
+      Math.abs(line.x - prev.last.x) < 0.02 &&
+      line.y - (prev.last.y + prev.last.h) < line.h
+    ) {
+      prev.text = `${prev.text} ${text}`;
+      prev.last = line;
+    } else notes.push({ text, last: line });
+  }
+  return notes.map((n) => n.text);
 }
 
 export function deriveState(stage: string | null, percent: number | null): PrinterState {
@@ -171,14 +209,87 @@ export function deriveState(stage: string | null, percent: number | null): Print
   if (/cancel/i.test(s)) return "canceled";
   if (/fail|error|abort/i.test(s)) return "failed";
   if (/idle/i.test(s)) return "idle";
-  if (/homing|heating|level|calibrat|prepar|clean|cooling|wait|check|load/i.test(s)) return "preparing";
+  if (/homing|heating|level|calibrat|prepar|download|clean|cooling|wait|check|load/i.test(s))
+    return "preparing";
   if (percent === null) return "unknown";
   return percent >= 100 ? "finished" : "printing";
 }
 
+/**
+ * Whether a stage is Bambu Studio's own before the printer runs a job it was sent: "Downloading...(100%)" while
+ * the printer fetches the file, or a bare "Preparing". A stage the printer runs, such as "Preparing AMS" or
+ * "Homing toolhead", means the job has started.
+ */
+export function isPending(stage: string | null): boolean {
+  return /^download/i.test(stage ?? "") || /^preparing\W*$/i.test(stage ?? "");
+}
+
+/** Stages Bambu Studio shows (its get_stage_string), for putting back a letter text recognition misread. */
+const STAGES = [
+  "Printing",
+  "Auto bed leveling",
+  "Heatbed preheating",
+  "Vibration compensation",
+  "Changing filament",
+  "M400 pause",
+  "Paused (filament ran out)",
+  "Heating nozzle",
+  "Calibrating dynamic flow",
+  "Scanning bed surface",
+  "Inspecting first layer",
+  "Identifying build plate type",
+  "Homing toolhead",
+  "Cleaning nozzle tip",
+  "Checking extruder temperature",
+  "Paused by the user",
+  "Filament unloading",
+  "Filament loading",
+  "Cooling chamber",
+  "Heating chamber",
+  "Printing calibration lines",
+];
+
+/** A stage as Bambu Studio says it: one it knows when the reading is a letter off ("Printind" is "Printing"). */
+function stageOf(text: string): string {
+  return STAGES.find((s) => oneLetterApart(s, text)) ?? text;
+}
+
+/** Two strings one letter apart (a letter changed, added or dropped), where that letter isn't a digit. */
+export function oneLetterApart(a: string, b: string): boolean {
+  if (Math.abs(a.length - b.length) > 1 || a === b) return false;
+  let i = 0;
+  while (i < Math.min(a.length, b.length) && a[i] === b[i]) i++;
+  const tail = (s: string, n: number) => s.slice(i + n);
+  const changed = [a[i], b[i]].filter((c): c is string => c !== undefined);
+  if (changed.some((c) => /\d/.test(c))) return false;
+  if (a.length === b.length) return tail(a, 1) === tail(b, 1);
+  return a.length > b.length ? tail(a, 1) === tail(b, 0) : tail(a, 0) === tail(b, 1);
+}
+
+/**
+ * The time left, "-1h26min" on the Device tab, less its minus. Text recognition reads a zero there as the letter O
+ * ("-Omin", 2026-12-02) and could read a one as I or l: in a word that is otherwise a duration, they count as digits.
+ */
+function remainingOf(text: string): string | null {
+  const m = /(?:^|\s)[-–—−]\s*(\S+)$/.exec(text.trim());
+  if (m === null) return null;
+  const t = (m[1] as string).replace(/[Oo]/g, "0").replace(/[Il|]/g, "1");
+  return DURATION.test(t) ? t : null;
+}
+
+/** When the camera's still was taken, "2026-12-02 17:36:22". Its line's start can be lost over the picture
+ * ("tured at 2026-12-02 17:36:22" for "Non-live image. Captured at …", 2026-12-02). */
+const CAPTURED = /tured at\s+(\d{4}-\d{2}-\d{2}\s+\d{1,2}:\d{2}(?::\d{2})?)/;
+
+/** Whether the camera shows live video: true with its "Live" mark, false over a still or a closed view. */
+function cameraLive(items: readonly OcrItem[]): boolean | null {
+  if (items.some((i) => /Non-live|tured at|Temporarily closed/i.test(i.t))) return false;
+  return items.some((i) => clean(i.t) === "Live") ? true : null;
+}
+
 export function parseDevice(items: readonly OcrItem[]): DeviceStatus {
   const sidebar = items.filter((i) => i.x < 0.12 && i.y > 0.05 && i.y < 0.1).sort(byY)[0];
-  const captured = items.map((i) => /Captured at (.+)$/.exec(i.t)?.[1]).find((c) => c !== undefined);
+  const captured = items.map((i) => CAPTURED.exec(i.t)?.[1]).find((c) => c !== undefined);
   const base: DeviceStatus = {
     printer: sidebar ? clean(sidebar.t) : null,
     state: "unknown",
@@ -188,7 +299,8 @@ export function parseDevice(items: readonly OcrItem[]): DeviceStatus {
     layer: null,
     remaining: null,
     finish: null,
-    cameraCapturedAt: captured === undefined ? null : captured.trim(),
+    cameraLive: cameraLive(items),
+    cameraCapturedAt: captured === undefined ? null : captured.replace(/\s+/, " "),
   };
   const label = labelled(items, "Printing Progress");
   if (label === undefined) return base;
@@ -196,28 +308,29 @@ export function parseDevice(items: readonly OcrItem[]): DeviceStatus {
   const region = items.filter((i) => i.y > label.y + 0.01 && i.y < label.y + 0.15);
   const pct = region.find((i) => /^\d{1,3}\s*%$/.test(clean(i.t)));
   const percent = pct ? Number.parseInt(clean(pct.t), 10) : null;
-  const stageItem = pct
-    ? region.filter((i) => Math.abs(i.x - pct.x) < 0.03 && i.y > pct.y + 0.01).sort(byY)[0]
+  // While the printer fetches a job, the percentage reads "N/A" under the job's name, and the stage under it
+  // "Downloading...". With no job, the name's line reads "N/A" too.
+  const column = (i: OcrItem) => i.x > label.x + 0.04 && i.x < label.x + 0.2;
+  const anchor =
+    pct ??
+    region
+      .filter(column)
+      .sort(byY)
+      .slice(1)
+      .find((i) => clean(i.t) === "N/A");
+  const stageItem = anchor
+    ? region.filter((i) => Math.abs(i.x - anchor.x) < 0.03 && i.y > anchor.y + 0.01).sort(byY)[0]
     : undefined;
   // The job's column, right of the plate's thumbnail (where the Bambu Lab logo reads as text), and
   // not the "N/A" shown when there is no job.
   const jobItem = region
-    .filter(
-      (i) =>
-        i !== pct &&
-        i !== stageItem &&
-        i.x > label.x + 0.04 &&
-        i.x < label.x + 0.2 &&
-        !/^(\d+|N\/A)$/.test(clean(i.t)),
-    )
+    .filter((i) => i !== pct && i !== stageItem && column(i) && !/^(\d+|N\/A)$/.test(clean(i.t)))
     .sort(byY)[0];
   const canceled = items.some((i) => /task was cancel+ed/i.test(i.t));
-  const layer = items.map((i) => /Layer:\s*(\d+)\s*\/\s*(\d+)/.exec(i.t)).find((m) => m !== null);
-  const remaining = region.map((i) => /^-\s*(\d.*)$/.exec(i.t.trim())?.[1]).find((r) => r !== undefined);
-  const finish = items
-    .map((i) => /Estimated finish time:\s*(.+)$/.exec(i.t)?.[1])
-    .find((f) => f !== undefined);
-  const stage = stageItem ? clean(stageItem.t) : null;
+  const layer = items.map((i) => /Layer:?\s*(\d+)\s*\/\s*(\d+)/.exec(i.t)).find((m) => m !== null);
+  const remaining = region.map((i) => remainingOf(i.t)).find((r) => r !== null);
+  const finishItem = items.find((i) => /Estimated finish time:\s*\S/.test(i.t));
+  const stage = stageItem ? stageOf(clean(stageItem.t)) : null;
 
   return {
     ...base,
@@ -227,8 +340,22 @@ export function parseDevice(items: readonly OcrItem[]): DeviceStatus {
     percent,
     layer: layer ? { current: Number(layer[1]), total: Number(layer[2]) } : null,
     remaining: remaining ?? null,
-    finish: finish === undefined ? null : finish.trim(),
+    finish: finishItem ? finishOf(finishItem, items) : null,
   };
+}
+
+/**
+ * The estimated finish time as shown, "00:34", and the green badge beside it when it falls on a later day:
+ * "00:34 +1" is tomorrow. Text recognition reads the badge as an item of its own, "+1" (2026-12-02).
+ */
+function finishOf(line: OcrItem, items: readonly OcrItem[]): string {
+  const time = ((/Estimated finish time:\s*(.+)$/.exec(line.t) as RegExpExecArray)[1] as string).trim();
+  const end = line.x + line.w;
+  const badge = items.find(
+    (i) =>
+      /^\+\s?\d+$/.test(i.t.trim()) && Math.abs(i.y - line.y) < 0.01 && i.x > end - 0.005 && i.x < end + 0.03,
+  );
+  return badge === undefined ? time : `${time} ${badge.t.replace(/\s/g, "")}`;
 }
 
 /** A printer that is idle, has finished or had its job canceled takes a new one (once its bed is clear). */

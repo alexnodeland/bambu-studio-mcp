@@ -60,7 +60,7 @@ Bambu Studio says the printer can't take this job now, and the notice says why: 
 
 ### `send` answered `unconfirmed`
 
-The dialog closed, but the Device tab didn't show the job running three seconds later. It may still be starting. Run `status`, and look at the printer.
+The dialog closed, but the Device tab didn't show the job running, or still showed it downloading 90 seconds after the click. It may still be starting. Run `status`, and look at the printer.
 
 ### `send` answered `not-sent`
 
@@ -70,7 +70,7 @@ The dialog was still open 90 seconds after the click. Its `notices` and `image` 
 
 ### The picture is old
 
-Bambu Studio stops the live view after a while and shows a still. `snapshot` presses play when it sees that and reads again six seconds later, but the stream may not be back yet. `capturedAt` says when a still was taken: `null` means a live picture. Take another snapshot, or press play in Bambu Studio's Device tab.
+Bambu Studio stops the live view after a while and shows a still. `snapshot` presses play when it sees that and reads again six seconds later, but the stream may not be back yet. `camera.note` says plainly whether the picture is live and, for a still, when it was taken and how long ago. `capturedAt` of `null` doesn't mean live: `camera.live` does. Take another snapshot, or press play in Bambu Studio's Device tab.
 
 ## Projects
 

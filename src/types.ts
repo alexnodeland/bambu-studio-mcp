@@ -48,6 +48,8 @@ export interface SendDialog {
   plate: string | null;
   filaments: Filament[];
   notices: string[];
+  /** What it says between its print options and its Send button (its orange notes), each note whole. */
+  messages: string[];
   /** Where its Send button is, in the dialog's own normalized box; null when it can't be seen. */
   send: Box | null;
 }
@@ -71,7 +73,11 @@ export interface DeviceStatus {
   percent: number | null;
   layer: { current: number; total: number } | null;
   remaining: string | null;
+  /** As shown, "00:34"; "00:34 +1" when Bambu Studio's badge says it falls on the next day. */
   finish: string | null;
+  /** True when the camera shows live video, false when it shows an older still or its view is closed. */
+  cameraLive: boolean | null;
+  /** When the camera's still was taken, "2026-12-02 17:36:22", in the app's local time. */
   cameraCapturedAt: string | null;
 }
 

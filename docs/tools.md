@@ -119,21 +119,24 @@ The printer's state, read from Bambu Studio's Device tab.
 
 - **Takes:** an instance.
 - **Does:** reads the window. If the Device tab isn't showing, it clicks the tab's label in the tab strip, waits a moment and reads again. Nothing else is clicked, and nothing on the printer changes. The MCP tool is marked read-only.
-- **Returns:** `pid`, `image` (the window) and `status`:
+- **Returns:** `pid`, `image` (the window), `camera` (see [snapshot](#snapshot)) and `status`:
 
-  | Field              | What it is                                                                                       |
-  | ------------------ | ------------------------------------------------------------------------------------------------ |
-  | `printer`          | The printer's name, as the Device tab shows it at its top left                                   |
-  | `state`            | `printing`, `preparing`, `paused`, `finished`, `canceled`, `failed`, `idle` or `unknown`         |
-  | `job`              | The job's name, or `null` with no job                                                            |
-  | `stage`            | The stage Bambu Studio shows under the percentage, as it says it (for example "Homing toolhead") |
-  | `percent`          | Progress, 0 to 100                                                                               |
-  | `layer`            | `{ "current", "total" }`                                                                         |
-  | `remaining`        | Time left, as Bambu Studio shows it (for example `1h26min`)                                      |
-  | `finish`           | The estimated finish time, as Bambu Studio shows it                                              |
-  | `cameraCapturedAt` | When the camera's still was taken, when Bambu Studio shows a still rather than live video        |
+  | Field              | What it is                                                                                                                                                              |
+  | ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+  | `printer`          | The printer's name, as the Device tab shows it at its top left                                                                                                          |
+  | `state`            | `printing`, `preparing`, `paused`, `finished`, `canceled`, `failed`, `idle` or `unknown`                                                                                |
+  | `job`              | The job's name, or `null` with no job                                                                                                                                   |
+  | `stage`            | The stage Bambu Studio shows under the percentage, as it says it (for example "Homing toolhead", or "Downloading...(100%)" while the printer fetches a job it was sent) |
+  | `percent`          | Progress, 0 to 100; `null` while the printer downloads a job (Bambu Studio shows N/A)                                                                                   |
+  | `layer`            | `{ "current", "total" }`                                                                                                                                                |
+  | `remaining`        | Time left, as Bambu Studio shows it (for example `1h26min`)                                                                                                             |
+  | `finish`           | The estimated finish time, as Bambu Studio shows it: `00:34`, or `00:34 +1` when its green badge says it falls on the next day                                          |
+  | `cameraLive`       | `true` when the camera shows its Live mark, `false` when it shows an older still or its view is closed, `null` when it shows neither                                    |
+  | `cameraCapturedAt` | When the camera's still was taken (`2026-12-02 17:36:22`, the app's local time), when Bambu Studio shows a still rather than live video                                 |
 
-  `state` comes from the stage's words where it has any (finished, paused, canceled, failed, idle, or a preparing step such as homing, heating or levelling). Without them, a percentage below 100 means `printing`. Without a stage or a percentage, or without the Printing Progress panel, it is `unknown`. Any field it can't read is `null`.
+  `state` comes from the stage's words where it has any (finished, paused, canceled, failed, idle, or a preparing step such as downloading, homing, heating or levelling). Without them, a percentage below 100 means `printing`. Without a stage or a percentage, or without the Printing Progress panel, it is `unknown`. Any field it can't read is `null`.
+
+  Text recognition misreads some of these, and the parser puts back what it can tell: a stage one letter off one Bambu Studio has ("Printind" is "Printing"), and in the time left a letter O or I read for a 0 or a 1 ("-Omin" is `0min`). The time left is also found when it was read on one line with the layer.
 
 ## snapshot
 
@@ -141,10 +144,18 @@ The printer camera's picture, from the Device tab. Look at it to see the bed.
 
 - **Takes:** an instance.
 - **Does:** shows the Device tab as `status` does, and finds the camera view between its "Camera" label, the Control panel and the progress panel. Bambu Studio closes the live view after a while and shows an older still instead. When it says so ("Temporarily closed" or "Non-live image"), the tool clicks once in the middle of the camera view, where its play button is, waits six seconds, and reads again.
-- **Returns:** `pid`, `capturedAt` (when the still was taken, or `null` for a live picture) and `image`, the camera view cropped from the window.
+- **Returns:** `pid`, `image` (the camera view cropped from the window), `capturedAt` (when the still was taken) and `camera`:
+
+  | Field        | What it is                                                                                                                                |
+  | ------------ | ----------------------------------------------------------------------------------------------------------------------------------------- |
+  | `live`       | `true` for live video (Bambu Studio's Live mark), `false` for an older still or a closed view, `null` when the view shows neither         |
+  | `capturedAt` | When the still was taken, as Bambu Studio shows it, in its local time; `null` without one                                                 |
+  | `ageSeconds` | How old the still is, by this Mac's clock; `null` without a time                                                                          |
+  | `note`       | The same in words, for example "Not live: a still the camera took at 2026-12-02 17:36:22, 1 h 2 min ago. The bed may look different now." |
+
 - **Refuses:** `NOT_FOUND` when there's no camera view on the Device tab.
 
-The picture can still be an older still after the click: `capturedAt` says when it was taken.
+The picture can still be an older still after the click, and a still can be hours old: read `camera.note` before saying what the bed shows. The click happens only on Bambu Studio's own words. When text recognition loses the start of the still's line over the picture (it read "tured at 2026-12-02 17:36:22" on 2026-12-02), the time is still read and the picture reported as a still, but nothing is clicked.
 
 ## preview
 
@@ -159,16 +170,17 @@ Check that the printer is free, then open and read the Send print job dialog. Se
   5. Reads the dialog, and saves what it read with a new token, for `send`.
 - **Returns:** `token`, `pid`, `image` (the dialog) and `dialog`:
 
-  | Field                 | What it is                                                                                                                                    |
-  | --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-  | `job`                 | The job's name                                                                                                                                |
-  | `duration`, `seconds` | The print time as the dialog shows it (`1h27m`), and in seconds                                                                               |
-  | `grams`               | The filament weight                                                                                                                           |
-  | `printer`, `model`    | The printer's name, and its model line (for example `Bambu Lab X2D 0.4/0.4mm`)                                                                |
-  | `plate`               | The build plate (for example `Textured PEI`)                                                                                                  |
-  | `filaments`           | Each filament's `nozzle` (`main` or `auxiliary`), `material` and AMS `slot` (`A1` to `D4`, or `Ext`)                                          |
-  | `notices`             | Lines in the dialog that read like a problem: busy, offline, error, mismatch, insufficient and the like. The dialog's usual hints don't count |
-  | `send`                | Where the Send button is, in the dialog's own box, or `null`                                                                                  |
+  | Field                 | What it is                                                                                                                                                                      |
+  | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+  | `job`                 | The job's name                                                                                                                                                                  |
+  | `duration`, `seconds` | The print time as the dialog shows it (`1h27m`), and in seconds                                                                                                                 |
+  | `grams`               | The filament weight                                                                                                                                                             |
+  | `printer`, `model`    | The printer's name, and its model line (for example `Bambu Lab X2D 0.4/0.4mm`)                                                                                                  |
+  | `plate`               | The build plate (for example `Textured PEI`)                                                                                                                                    |
+  | `filaments`           | Each filament's `nozzle` (`main` or `auxiliary`), `material` and AMS `slot` (`A1` to `D4`, or `Ext`)                                                                            |
+  | `notices`             | Lines in the dialog that read like a problem: busy, offline, error, mismatch, insufficient and the like. The dialog's usual hints don't count                                   |
+  | `messages`            | Everything the dialog says between its print options and its Send button, such as its orange notes, each note whole. `send` doesn't refuse on these: `notices` are the problems |
+  | `send`                | Where the Send button is, in the dialog's own box, or `null`                                                                                                                    |
 
 - **Refuses:** `PRINTER_BUSY`; `NOT_READY` when the Print plate button isn't enabled (slice first); `TIMEOUT` when the dialog didn't open; `DIALOG` when what opened isn't the Send print job dialog.
 
@@ -190,13 +202,13 @@ Press Send in the previewed dialog. **This starts a real print.** Only after `pr
   5. Refuses with `NOT_READY` when the dialog shows a notice, or when its Send button is grey (disabled), and with `NOT_FOUND` when it can't see the button.
   6. Asks the person ([Safety](safety.md#a-person-confirms)). Refuses with `DECLINED` on a no, or after 120 seconds with no answer.
   7. Uses up the token, and clicks Send, once. It never clicks again.
-  8. Waits up to 90 seconds for the dialog to close, then reads the Device tab.
+  8. Waits up to 90 seconds from the click for the dialog to close, then reads the Device tab. While that shows this job downloading or preparing (Bambu Studio's "Downloading...(100%)" or a bare "Preparing", before the printer runs the job), it reads the tab again every two seconds, within the same 90 seconds.
 - **Returns:** `result`, `job`, `notices`, `status` and `image`:
 
   | `result`      | Meaning                                                                                                                                                                                                                                             |
   | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
   | `started`     | The dialog closed, and the Device tab shows this job printing or preparing (its name may be the dialog's less a word, as the dialog's edit pencil can read as one, or one letter apart, never one digit). `status` and `image` are the Device tab's |
-  | `unconfirmed` | The dialog closed, but the Device tab doesn't show this job running yet. Look with `status`                                                                                                                                                         |
+  | `unconfirmed` | The dialog closed, but the Device tab doesn't show this job running yet, or still shows it downloading 90 seconds after the click. Look with `status`                                                                                               |
   | `not-sent`    | The dialog was still open 90 seconds after the click. `notices` holds what it said, and `image` shows it                                                                                                                                            |
 
 A refusal at steps 2 to 6 leaves the token as it was, so the same preview can be sent once the cause is fixed, within its ten minutes. Step 1 deletes a preview that is too old or didn't find the printer free.
