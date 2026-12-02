@@ -89,11 +89,11 @@ If the window isn't shown, the script brings Bambu Studio to the front and raise
 ## Reading
 
 - **Screenshots.** `screencapture -x -R x,y,w,h` takes the window's rectangle, in points, from the main display's top left.
-- **Text.** `ocr.js` runs Vision's `VNRecognizeTextRequest` at its accurate level, without language correction. Each line comes back with its box, normalized to the image (0 to 1, from the top left).
+- **Text.** `ocr.js` runs Vision's `VNRecognizeTextRequest` at its accurate level, without language correction. Each line comes back with its box, normalized to the image (0 to 1, from the top left). Vision sometimes finds no text at all in a whole window that has plenty (the Device tab, once its camera showed parts on the bed): an image that reads as nothing is read again as two overlapping halves, 0 to 60 % and 40 to 100 % of its width, and each half keeps the lines centred on its side.
 - **Cleaning.** Before matching, each line loses the icons and bullets read in front of a label ("• > Workshop X2D" becomes "Workshop X2D"), and Cyrillic letters that look Latin are turned back into Latin ones ("Х2D" becomes "X2D"). In the print time, a letter O read beside a unit counts as a zero ("25mOs" is read as "25m0s"), but only in a word that has a real digit.
 - **Fields.** [`src/parse.ts`](../src/parse.ts) finds each field by its label and its place. In the Send print job dialog: the job, time and grams in the header; the printer and its model under "Printer"; the plate on the right; each filament's material with its AMS slot below it, between the nozzle labels and the line under them; and lines that read like a problem, less the dialog's usual hints. On the Device tab: the percentage, the stage under it and the job beside the plate's picture in the Printing Progress panel, and the layer, time left, finish time and camera time by their labels.
 - **Colour.** `colour.js` averages a 12 by 6 grid of pixels in a box. Bambu Studio's enabled buttons are green and its disabled ones grey: a box counts as green when its green is at least 30 above both its red and its blue. The Print plate button's colour is read just right of its label, inside the button, since the white letters wash the label itself out. A disabled button's grey label isn't recognized at all.
-- **Crops.** `sips` reads a screenshot's size and crops the camera view out of it.
+- **Crops.** `sips` reads a screenshot's size and crops a box out of it: the camera view, or a half for text. `sips` centres a crop given the offset 0 0 (any other offset counts from the top left), so a box at the image's corner starts one pixel in.
 
 Labels are read in English. Bambu Studio in another language reads as missing labels: `NOT_FOUND`, `DIALOG`, or fields left `null`.
 

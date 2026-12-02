@@ -21,6 +21,11 @@ export function isGreen([r, g, b]: Rgb): boolean {
   return g - Math.max(r, b) >= 30;
 }
 
+const HALVES: readonly Box[] = [
+  { x: 0, y: 0, w: 0.6, h: 1 },
+  { x: 0.4, y: 0, w: 0.6, h: 1 },
+];
+
 export class Screen implements ScreenLike {
   constructor(
     private readonly runner: Runner,
@@ -44,8 +49,24 @@ export class Screen implements ScreenLike {
     return path;
   }
 
-  ocr(path: string): Promise<OcrItem[]> {
-    return this.osa.call<OcrItem[]>("ocr", [path]);
+  /**
+   * The text in an image. macOS's text recognition sometimes finds nothing at all in a whole window that has
+   * plenty: the Device tab, once its camera showed parts on the bed (2026-12-02), read as nothing until the
+   * camera's picture was blanked. Then the image is read again as two overlapping halves, put back together.
+   */
+  async ocr(path: string): Promise<OcrItem[]> {
+    const items = await this.osa.call<OcrItem[]>("ocr", [path]);
+    if (items.length > 0) return items;
+    const out: OcrItem[] = [];
+    for (const half of HALVES) {
+      for (const it of await this.osa.call<OcrItem[]>("ocr", [await this.crop(path, half)])) {
+        const whole = { ...it, x: half.x + it.x * half.w, w: it.w * half.w };
+        // Each half keeps what is centred on its side, so the overlap isn't read twice.
+        const mid = whole.x + whole.w / 2;
+        if (half.x === 0 ? mid < 0.5 : mid >= 0.5) out.push(whole);
+      }
+    }
+    return out;
   }
 
   colour(path: string, box: Box): Promise<Rgb> {
@@ -60,8 +81,10 @@ export class Screen implements ScreenLike {
     const out = this.runner.tempFile(".png");
     const cw = Math.max(1, Math.round(box.w * width));
     const ch = Math.max(1, Math.round(box.h * height));
-    const cx = Math.round(box.x * width);
     const cy = Math.round(box.y * height);
+    // sips centres a crop given the offset 0 0 (any other offset counts from the top-left), so a box at the
+    // corner starts one pixel in.
+    const cx = Math.round(box.x * width) || (cy === 0 ? 1 : 0);
     await this.runner.exec("sips", [
       "-c",
       String(ch),
