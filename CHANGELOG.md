@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.0](https://github.com/alexnodeland/bambu-studio-mcp/compare/bambu-studio-mcp-v0.3.3...bambu-studio-mcp-v0.4.0) (2026-12-02)
+
+
+### Features
+
+* open uses an instance that already shows the project, close ends one, and tabs read as one item are still found ([#11](https://github.com/alexnodeland/bambu-studio-mcp/issues/11)) ([72c19d7](https://github.com/alexnodeland/bambu-studio-mcp/commit/72c19d7bfc64ee1b78852fc177706bc4c1d80664))
+
 ## [0.3.3](https://github.com/alexnodeland/bambu-studio-mcp/compare/bambu-studio-mcp-v0.3.2...bambu-studio-mcp-v0.3.3) (2026-12-02)
 
 
