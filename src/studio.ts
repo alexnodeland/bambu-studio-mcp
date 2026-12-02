@@ -229,6 +229,36 @@ function labelIn(items: readonly OcrItem[], name: string): OcrItem | undefined {
   return undefined;
 }
 
+/**
+ * Whether the Device tab's job is the dialog's. Text recognition misreads both: the dialog's edit pencil after the
+ * name as a word of its own ("...-x2 2"), and a letter ("ocie-box-plate-3" for "pcie-box-plate-3"), both 2026-12-02.
+ * So the names match when one of them, never both, loses a trailing word, or when they are one letter apart. Never
+ * one digit apart: "plate-2" isn't "plate-3", nor "bin 2" "bin 3". This only reports whether a sent job started; it
+ * guards nothing, and a send only goes to a free printer.
+ */
+function sameJob(device: string | null, dialog: string | null): boolean {
+  if (device === null || dialog === null) return false;
+  const bare = (s: string) => s.replace(/ \S+$/, "");
+  const pairs = [
+    [device, dialog],
+    [bare(device), dialog],
+    [device, bare(dialog)],
+  ];
+  return pairs.some(([n, d]) => n === d || oneLetterApart(n as string, d as string));
+}
+
+/** Two strings one letter apart (a letter changed, added or dropped), where that letter isn't a digit. */
+function oneLetterApart(a: string, b: string): boolean {
+  if (Math.abs(a.length - b.length) > 1 || a === b) return false;
+  let i = 0;
+  while (i < Math.min(a.length, b.length) && a[i] === b[i]) i++;
+  const tail = (s: string, n: number) => s.slice(i + n);
+  const changed = [a[i], b[i]].filter((c): c is string => c !== undefined);
+  if (changed.some((c) => /\d/.test(c))) return false;
+  if (a.length === b.length) return tail(a, 1) === tail(b, 1);
+  return a.length > b.length ? tail(a, 1) === tail(b, 0) : tail(a, 0) === tail(b, 1);
+}
+
 function centre(rect: Rect, box: Box): { x: number; y: number } {
   return { x: rect.x + (box.x + box.w / 2) * rect.w, y: rect.y + (box.y + box.h / 2) * rect.h };
 }
@@ -832,7 +862,7 @@ export class Studio implements StudioLike {
     await this.runner.sleep(3_000);
     const { status, image: shot } = await this.status({ pid });
     const started =
-      status.job === dialog.job && (status.state === "printing" || status.state === "preparing");
+      sameJob(status.job, dialog.job) && (status.state === "printing" || status.state === "preparing");
     return { result: started ? "started" : "unconfirmed", job: dialog.job, notices: [], status, image: shot };
   }
 

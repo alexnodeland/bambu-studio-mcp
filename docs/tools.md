@@ -189,11 +189,11 @@ Press Send in the previewed dialog. **This starts a real print.** Only after `pr
   8. Waits up to 90 seconds for the dialog to close, then reads the Device tab.
 - **Returns:** `result`, `job`, `notices`, `status` and `image`:
 
-  | `result`      | Meaning                                                                                                               |
-  | ------------- | --------------------------------------------------------------------------------------------------------------------- |
-  | `started`     | The dialog closed, and the Device tab shows this job printing or preparing. `status` and `image` are the Device tab's |
-  | `unconfirmed` | The dialog closed, but the Device tab doesn't show this job running yet. Look with `status`                           |
-  | `not-sent`    | The dialog was still open 90 seconds after the click. `notices` holds what it said, and `image` shows it              |
+  | `result`      | Meaning                                                                                                                                                                                                                                             |
+  | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+  | `started`     | The dialog closed, and the Device tab shows this job printing or preparing (its name may be the dialog's less a word, as the dialog's edit pencil can read as one, or one letter apart, never one digit). `status` and `image` are the Device tab's |
+  | `unconfirmed` | The dialog closed, but the Device tab doesn't show this job running yet. Look with `status`                                                                                                                                                         |
+  | `not-sent`    | The dialog was still open 90 seconds after the click. `notices` holds what it said, and `image` shows it                                                                                                                                            |
 
 A refusal at steps 2 to 6 leaves the token as it was, so the same preview can be sent once the cause is fixed, within its ten minutes. Step 1 deletes a preview that is too old or didn't find the printer free.
 
