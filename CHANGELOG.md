@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.2](https://github.com/alexnodeland/bambu-studio-mcp/compare/bambu-studio-mcp-v0.3.1...bambu-studio-mcp-v0.3.2) (2026-12-02)
+
+
+### Bug Fixes
+
+* read a zero that text recognition took for the letter O in the Send dialog's print time ([#7](https://github.com/alexnodeland/bambu-studio-mcp/issues/7)) ([807728a](https://github.com/alexnodeland/bambu-studio-mcp/commit/807728a4261ec85f59319c61e65e091b320b1551))
+
 ## [0.3.1](https://github.com/alexnodeland/bambu-studio-mcp/compare/bambu-studio-mcp-v0.3.0...bambu-studio-mcp-v0.3.1) (2026-12-02)
 
 
