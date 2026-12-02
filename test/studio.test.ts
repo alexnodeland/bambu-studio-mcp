@@ -665,6 +665,7 @@ describe("send", () => {
     ["a letter added", "pcie-box-test-plate", "pcie-box-test-plates", "started"],
     ["two letters misread", "pcie-box-test-plate", "ocie-box-tesl-plate", "unconfirmed"],
     ["a digit different", "pcie-box-plate-2", "pcie-box-plate-3", "unconfirmed"],
+    ["a last word different", "pcie-box 2", "pcie-box 3", "unconfirmed"],
   ])("with %s, the dialog's %s and the Device tab's %s: %s", async (_, dialogJob, deviceJob, result) => {
     const rename = (to: string) => (i: OcrItem) => (i.t === "pcie-box-test-plate" ? { ...i, t: to } : i);
     const dialog = fixture("send-dialog").map(rename(dialogJob));

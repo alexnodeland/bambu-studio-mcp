@@ -189,14 +189,19 @@ function labelIn(items: readonly OcrItem[], name: string): OcrItem | undefined {
 /**
  * Whether the Device tab's job is the dialog's. Text recognition misreads both: the dialog's edit pencil after the
  * name as a word of its own ("...-x2 2"), and a letter ("ocie-box-plate-3" for "pcie-box-plate-3"), both 2026-12-02.
- * So the names match without a trailing word, or one letter apart. Never one digit apart: "plate-2" isn't
- * "plate-3". This only reports whether a sent job started; it guards nothing, and a send only goes to a free printer.
+ * So the names match when one of them, never both, loses a trailing word, or when they are one letter apart. Never
+ * one digit apart: "plate-2" isn't "plate-3", nor "bin 2" "bin 3". This only reports whether a sent job started; it
+ * guards nothing, and a send only goes to a free printer.
  */
 function sameJob(device: string | null, dialog: string | null): boolean {
   if (device === null || dialog === null) return false;
   const bare = (s: string) => s.replace(/ \S+$/, "");
-  const names = [device, bare(device)];
-  return [dialog, bare(dialog)].some((d) => names.some((n) => n === d || oneLetterApart(n, d)));
+  const pairs = [
+    [device, dialog],
+    [bare(device), dialog],
+    [device, bare(dialog)],
+  ];
+  return pairs.some(([n, d]) => n === d || oneLetterApart(n as string, d as string));
 }
 
 /** Two strings one letter apart (a letter changed, added or dropped), where that letter isn't a digit. */
