@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.3](https://github.com/alexnodeland/bambu-studio-mcp/compare/bambu-studio-mcp-v0.3.2...bambu-studio-mcp-v0.3.3) (2026-12-02)
+
+
+### Bug Fixes
+
+* slice shows the Prepare tab first, so it works after status, snapshot or preview left the window on the Device tab ([#9](https://github.com/alexnodeland/bambu-studio-mcp/issues/9)) ([e6794aa](https://github.com/alexnodeland/bambu-studio-mcp/commit/e6794aaeac86ef011b625b42aff221e5d2523aca))
+
 ## [0.3.2](https://github.com/alexnodeland/bambu-studio-mcp/compare/bambu-studio-mcp-v0.3.1...bambu-studio-mcp-v0.3.2) (2026-12-02)
 
 
