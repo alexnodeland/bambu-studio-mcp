@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.1](https://github.com/alexnodeland/bambu-studio-mcp/compare/bambu-studio-mcp-v0.4.0...bambu-studio-mcp-v0.4.1) (2026-12-02)
+
+
+### Bug Fixes
+
+* an image that text recognition reads as empty is read again in halves, and a crop at the corner starts there ([#13](https://github.com/alexnodeland/bambu-studio-mcp/issues/13)) ([d21346a](https://github.com/alexnodeland/bambu-studio-mcp/commit/d21346a27dd3cb7b7bb72e3b309d683ca595240f))
+
 ## [0.4.0](https://github.com/alexnodeland/bambu-studio-mcp/compare/bambu-studio-mcp-v0.3.3...bambu-studio-mcp-v0.4.0) (2026-12-02)
 
 
