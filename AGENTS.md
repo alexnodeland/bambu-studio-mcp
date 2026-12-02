@@ -55,11 +55,11 @@ screenshots read by macOS's Vision text recognition, and clicks at points it has
 7. **Docs move with the code.** A change to a tool, an input, an answer, an error code, a check or a
    timeout updates its page in `docs/` (and the README where it says so) in the same change. A newly
    tested version goes into `TESTED`, the README and `docs/getting-started.md`.
-8. **No personal details in docs or fixtures**: no printer names, project names, home paths or
+8. **No personal details in docs or fixtures**: no personal names, printer names, home paths or
    addresses. Use invented ones ("Workshop X2D", `~/prints/plate.3mf`).
 
 ## Commands
 
-`make check` (all of CI's Linux gate), `make fmt`, `make cov`, `make pack` (publint and what npm would
+`make check` (CI's Linux gate, less `make pack`), `make fmt`, `make cov`, `make pack` (publint and what npm would
 get), `make jxa` (osacompile every script), `make live` (read-only against the real app), `make inspect`
 (MCP Inspector).

@@ -30,9 +30,9 @@ Sending a print is the one action that reaches the physical world. [docs/safety.
 
 - any way for a send to go ahead without a person's confirmation, or past one of the checks: a preview that found the printer free, the dialog unchanged since it, what the caller expected, no notice in the dialog, Send enabled;
 - any way for an MCP tool call to turn the confirmation off, which only the server's environment or the CLI's `--yes` may do;
-- a click outside Bambu Studio's window, or at a point that wasn't just read from it;
+- a click outside the Bambu Studio window it was meant for, or after that window moved, which `click.js` checks for;
 - a value that reaches an `osascript` script's source, or a program's command line other than as its own argument;
-- a screenshot the tool returns that shows another app's window.
+- a screenshot the tool returns that shows another app's ordinary window over Bambu Studio's, which `reveal.js` checks for. Menus, the Dock and the menu bar sit on higher layers, and can appear in one.
 
 The checks hold for what goes through this tool. An agent that can already run any command on your Mac doesn't need it to drive Bambu Studio, so that is not a vulnerability here.
 

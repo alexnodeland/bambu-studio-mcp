@@ -59,14 +59,14 @@ flowchart LR
     app -->|"Bambu Studio's own channel,<br/>through Bambu Cloud"| printer
 ```
 
-The tool runs on the Mac beside Bambu Studio. It takes screenshots of Bambu Studio's window and reads them with macOS's built-in text recognition (Vision). It acts with Bambu Studio's own shortcut, ⌘R to slice, and with clicks only at points it has just read, in a window it has just checked. Before each screenshot it makes sure the window is shown whole, and brings it to the front if it's hidden, in Stage Manager's side strip or under another app. Jobs leave through Bambu Studio, as when you click Send yourself.
+The tool runs on the Mac beside Bambu Studio. It takes screenshots of Bambu Studio's window and reads them with macOS's built-in text recognition (Vision). It acts with Bambu Studio's own shortcut, ⌘R to slice, and with clicks at points worked out from what it has just read, in a window it has just checked. Before each screenshot it makes sure the window is shown whole, and brings it to the front if it's hidden, in Stage Manager's side strip or under another app. Jobs leave through Bambu Studio, as when you click Send yourself.
 
 <details>
 <summary><b>☁️ Why through the window</b></summary>
 
 <br>
 
-Since Bambu Lab's 2025 firmware with [authorization control](https://wiki.bambulab.com/en/software/third-party-integration), software other than Bambu Studio starts a print in one of two ways: through Bambu Connect, Bambu Lab's go-between app, or straight over the network with the printer in Developer Mode, which works only in LAN mode and keeps it off Bambu Cloud. This tool takes neither path. It drives Bambu Studio, which starts prints itself.
+Since Bambu Lab's firmware with [authorization control](https://wiki.bambulab.com/en/software/third-party-integration) ([announced in January 2025](https://blog.bambulab.com/firmware-update-introducing-new-authorization-control-system-2/)), software other than Bambu Studio starts a print through Bambu Connect, Bambu Lab's go-between app, or straight over the network with the printer in Developer Mode, which works only in LAN mode and keeps it off Bambu Cloud. Software makers can also apply to Bambu Lab for its Local Server SDK. This tool takes none of these paths. It drives Bambu Studio, which starts prints itself.
 
 The window is how, for two reasons:
 
@@ -206,7 +206,8 @@ You need [proto](https://moonrepo.dev/proto), which installs the Bun this reposi
 
 ```sh
 make install   # dependencies, and the git hooks
-make check     # lint, strict types, tests at 100 % coverage, knip, build and the MCP smoke test: CI's Linux gate
+make check     # lint, strict types, tests at 100 % coverage, knip, build and the MCP smoke test
+make pack      # publint, and what npm would get: with make check, CI's Linux gate
 make jxa       # on a Mac: compile every JXA script
 make live      # on a Mac: doctor and instances against your real Bambu Studio, read-only
 ```

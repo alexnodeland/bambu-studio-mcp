@@ -188,7 +188,7 @@ Press Send in the previewed dialog. **This starts a real print.** Only after `pr
   | `unconfirmed` | The dialog closed, but the Device tab doesn't show this job running yet. Look with `status`                           |
   | `not-sent`    | The dialog was still open 90 seconds after the click. `notices` holds what it said, and `image` shows it              |
 
-A refusal before step 7 leaves the token as it was, so the same preview can be sent once the cause is fixed, within its ten minutes.
+A refusal at steps 2 to 6 leaves the token as it was, so the same preview can be sent once the cause is fixed, within its ten minutes. Step 1 deletes a preview that is too old or didn't find the printer free.
 
 ## cancel
 

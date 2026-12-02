@@ -14,5 +14,5 @@
 - [ ] `make check` passes: lint, strict types, tests at 100 % coverage, knip, build and the smoke test
 - [ ] `make jxa` on a Mac, if `jxa/` changed
 - [ ] `make live` on a Mac, if how the tool finds or reads Bambu Studio changed
-- [ ] No screenshots, printer names, project names or home paths in fixtures, tests or docs
+- [ ] No screenshots, personal names, printer names or home paths in fixtures, tests or docs
 - [ ] The docs say what the code now does: the README, `docs/` and AGENTS.md

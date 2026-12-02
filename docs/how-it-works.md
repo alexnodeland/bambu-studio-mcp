@@ -4,12 +4,13 @@ bambu-studio-mcp works Bambu Studio the way a person does: it looks at the windo
 
 ## Why through the window
 
-Since Bambu Lab's 2025 firmware, which added [authorization control](https://wiki.bambulab.com/en/software/third-party-integration), software other than Bambu Studio starts a print in one of two ways:
+Since Bambu Lab's firmware with [authorization control](https://wiki.bambulab.com/en/software/third-party-integration) ([announced in January 2025](https://blog.bambulab.com/firmware-update-introducing-new-authorization-control-system-2/)), software other than Bambu Studio starts a print:
 
 - through **Bambu Connect**, Bambu Lab's go-between app, which other software hands a file to;
-- or straight over the network, with the printer in **Developer Mode**, which works only in LAN mode and keeps the printer off Bambu Cloud.
+- or straight over the network, with the printer in **Developer Mode**, which works only in LAN mode and keeps the printer off Bambu Cloud;
+- or, for software makers Bambu Lab accepts, through its **Local Server SDK**.
 
-This tool takes neither path. It drives Bambu Studio, which starts prints itself, through its own window. The printer stays on Bambu Cloud as it was, and needs no LAN-only mode, no Developer Mode and no access code. The job goes out the way it does when you click Send.
+This tool takes none of these paths. It drives Bambu Studio, which starts prints itself, through its own window. The printer stays on Bambu Cloud as it was, and needs no LAN-only mode, no Developer Mode and no access code. The job goes out the way it does when you click Send.
 
 It works through the window, and reads it from screenshots, for two reasons:
 
@@ -81,7 +82,7 @@ A screenshot shows only what is on screen. Before each one, `reveal.js` compares
 - System Events' view: where the window is and how large;
 - the window server's (`CGWindowListCopyWindowInfo`): where it is drawn, and what is drawn over it.
 
-The window counts as shown when the window server draws it on screen at its own place and size, and no other app's window at or below its layer overlaps it. A window in Stage Manager's side strip is drawn as a small thumbnail, so it doesn't count. A modal dialog, such as Send print job, sits on a higher layer than ordinary windows, and counts as shown there. Menus, the Dock and the menu bar sit higher still, and don't count as covering it.
+The window counts as shown when the window server draws it on screen at its own place and size, and no other app's window at or below its layer overlaps it. A window in Stage Manager's side strip is drawn as a small thumbnail, so it doesn't count. A modal dialog, such as Send print job, sits on a higher layer than ordinary windows, and counts as shown there. Menus, the Dock and the menu bar sit higher still, and don't count as covering it, so they can appear in a screenshot.
 
 If the window isn't shown, the script brings Bambu Studio to the front and raises the window (`AXRaise`), then looks again for up to three seconds. If it still isn't shown, the tool refuses with `HIDDEN`: the window may be minimized, or on a display that is off or asleep.
 
@@ -99,9 +100,9 @@ Labels are read in English. Bambu Studio in another language reads as missing la
 ## Acting
 
 - **Keys.** `slice` is the only keystroke: Bambu Studio's ⌘R. `keystroke.js` sends it only when the instance shows exactly its project window, and only once the instance is in front.
-- **Clicks.** Each click is at a point just read from a screenshot of a window that was just verified, never at a fixed place on screen. `click.js` takes the window's place and size as the caller saw them, and refuses with `MOVED` if the window has since moved or changed size, and with `OUTSIDE` if the point isn't inside it. It brings Bambu Studio to the front, then posts a real mouse move, press and release through Quartz (`CGEventPost`). Bambu Studio draws its own controls, which don't take accessibility's press action.
+- **Clicks.** Each click is at a point worked out from a screenshot just read, inside a window just checked: the centre of a label, or the middle of the camera view. `click.js` takes the window's place and size as the caller saw them, and refuses with `MOVED` if the window has since moved or changed size, and with `OUTSIDE` if the point isn't inside it. It brings Bambu Studio to the front, then posts a real mouse move, press and release through Quartz (`CGEventPost`). Bambu Studio draws its own controls, which don't take accessibility's press action.
 - **Tabs.** A tab is shown by clicking its label, read in the strip at the top of the window, so nothing else is clicked.
-- **The camera.** The play button is clicked in the middle of the camera view, found between its label and the panels beside and below it.
+- **The camera.** The play button is clicked in the middle of the camera view, found between its label and the panels beside and below it. When those panels' labels aren't read, the view's right and bottom edges fall back to fixed proportions of the window.
 
 ## Between preview and send
 
