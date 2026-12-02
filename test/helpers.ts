@@ -13,6 +13,7 @@ export function fixture(
     | "device-printing-a3"
     | "device-printing-layer0"
     | "device-downloading"
+    | "device-ams-a3"
     | "device-canceled",
 ): OcrItem[] {
   return JSON.parse(
@@ -120,6 +121,9 @@ export class FakeScreen implements ScreenLike {
   readonly ocrQueue: OcrItem[][] = [];
   readonly colourQueue: Rgb[] = [];
   readonly coloured: Box[] = [];
+  /** Each `colours` call takes the next answer: a list, or a function of its boxes. */
+  readonly coloursQueue: Array<Rgb[] | ((boxes: readonly Box[]) => Rgb[])> = [];
+  readonly colouredMany: Array<readonly Box[]> = [];
 
   async capture(rect: Rect): Promise<string> {
     this.captures.push(rect);
@@ -137,6 +141,13 @@ export class FakeScreen implements ScreenLike {
     const next = this.colourQueue.shift();
     if (next === undefined) throw new Error(`no colour queued for ${path}`);
     return next;
+  }
+
+  async colours(path: string, boxes: readonly Box[]): Promise<Rgb[]> {
+    this.colouredMany.push(boxes);
+    const next = this.coloursQueue.shift();
+    if (next === undefined) throw new Error(`no colours queued for ${path}`);
+    return typeof next === "function" ? next(boxes) : next;
   }
 
   async crop(path: string, box: Box): Promise<string> {
@@ -158,3 +169,107 @@ export function instance(
 ): Instance {
   return { pid, frontmost: false, windows };
 }
+
+/** The window the 2026-12-02 Device tab captures were taken of, in points. */
+export const CAPTURE = { w: 1866, h: 1290 } as const;
+
+const BG: Rgb = [59, 59, 64];
+/**
+ * Colours jxa/colour.js sampled from real captures along the print controls' strip (controlStrip's 22 boxes):
+ * the parts skip icon, then the orange pause bars, then the red stop, while printing (2026-12-02); all grey while
+ * downloading. "resume" is the printing capture with a green triangle painted over the pause icon, as Bambu
+ * Studio's print_control_resume draws it (#00AE42): no paused Device tab has been captured.
+ */
+export const STRIP: Record<"pause" | "resume" | "grey", Rgb[]> = {
+  pause: [
+    BG,
+    BG,
+    BG,
+    [68, 68, 72],
+    [94, 95, 98],
+    [111, 111, 114],
+    [83, 83, 87],
+    BG,
+    BG,
+    BG,
+    BG,
+    BG,
+    [141, 94, 62],
+    [81, 68, 63],
+    [119, 85, 63],
+    BG,
+    BG,
+    [82, 61, 62],
+    [205, 71, 52],
+    [198, 70, 53],
+    [65, 60, 63],
+    BG,
+  ],
+  resume: [
+    BG,
+    BG,
+    BG,
+    [68, 68, 72],
+    [94, 95, 98],
+    [111, 111, 114],
+    [83, 83, 87],
+    BG,
+    BG,
+    BG,
+    BG,
+    BG,
+    [26, 130, 75],
+    [24, 134, 75],
+    [58, 61, 64],
+    BG,
+    BG,
+    [82, 61, 62],
+    [205, 71, 52],
+    [198, 70, 53],
+    [65, 60, 63],
+    BG,
+  ],
+  grey: [
+    BG,
+    BG,
+    BG,
+    [66, 66, 70],
+    [85, 85, 88],
+    [97, 97, 100],
+    [77, 77, 81],
+    BG,
+    BG,
+    BG,
+    BG,
+    BG,
+    [67, 67, 72],
+    [66, 66, 71],
+    [61, 61, 65],
+    BG,
+    BG,
+    [59, 60, 64],
+    [76, 76, 81],
+    [73, 74, 78],
+    BG,
+    BG,
+  ],
+};
+
+/** jxa/colour.js's samples of the AMS panel in the printing capture, per slot: swatch, path, beside the path. */
+export const AMS_COLOURS: Rgb[] = [
+  [0, 0, 0],
+  [99, 99, 103],
+  [70, 70, 76], // A1
+  [255, 255, 255],
+  [99, 99, 103],
+  [70, 70, 76], // A2
+  [248, 245, 243],
+  [159, 158, 159],
+  [70, 70, 76], // A3, its path drawn bold
+  [239, 240, 239],
+  [99, 99, 103],
+  [70, 70, 76], // A4, a transparent PETG's checkerboard
+  [249, 249, 249],
+  [99, 99, 103],
+  [70, 70, 76], // Ext
+];

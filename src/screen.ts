@@ -11,6 +11,8 @@ export interface ScreenLike {
   ocr(path: string): Promise<OcrItem[]>;
   /** Average colour of a normalized box in the image. */
   colour(path: string, box: Box): Promise<Rgb>;
+  /** The average colour of each of these boxes, reading the image once. */
+  colours(path: string, boxes: readonly Box[]): Promise<Rgb[]>;
   /** A new PNG of a normalized box of the image; returns its path. */
   crop(path: string, box: Box): Promise<string>;
   base64(path: string): Promise<string>;
@@ -69,8 +71,12 @@ export class Screen implements ScreenLike {
     return out;
   }
 
-  colour(path: string, box: Box): Promise<Rgb> {
-    return this.osa.call<Rgb>("colour", [path, box.x, box.y, box.w, box.h]);
+  async colour(path: string, box: Box): Promise<Rgb> {
+    return (await this.colours(path, [box]))[0] as Rgb;
+  }
+
+  colours(path: string, boxes: readonly Box[]): Promise<Rgb[]> {
+    return this.osa.call<Rgb[]>("colour", [path, ...boxes.flatMap((b) => [b.x, b.y, b.w, b.h])]);
   }
 
   async crop(path: string, box: Box): Promise<string> {

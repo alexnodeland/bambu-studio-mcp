@@ -35,7 +35,7 @@
 - 📂 **Opens and slices** a `.3mf`, and waits until the plate can be printed.
 - 🧾 **Previews the print job.** It reads Bambu Studio's Send print job dialog back to you: job, time, grams, printer, plate, and which AMS slot feeds each filament.
 - 🖨️ **Sends it**, after reading the dialog again and asking a person, then reports from the Device tab whether the job started.
-- 📊 **Reads the printer:** its state, progress, layer and finish time, and 📷 its camera's picture.
+- 📊 **Reads the printer:** its state (a pause too), progress, layer and finish time, its AMS slots with their materials and colours, and 📷 its camera's picture.
 - ☁️ **Keeps your printer on Bambu Cloud.** No LAN-only mode, no Developer Mode, no access code.
 - 🛑 **Won't prepare a send while a print runs**, and never sends without a person's yes.
 - 🩺 **`doctor` says what it sees:** versions, permissions and open projects.
@@ -119,7 +119,7 @@ sequenceDiagram
 | `bambu_instances`    | `instances`          | Running Bambu Studio instances (one per open project) and their windows. Read-only                                      |
 | `bambu_open`         | `open <file.3mf>`    | Opens a project and waits for its window, or uses an instance that already shows it                                     |
 | `bambu_slice`        | `slice`              | Slices the plate (⌘R) and waits until it can be printed. Returns a screenshot                                           |
-| `bambu_status`       | `status`             | The printer's state, job, progress, layer and finish time, from the Device tab                                          |
+| `bambu_status`       | `status`             | The printer's state, job, progress, layer and finish time, and the AMS's slots, from the Device tab                     |
 | `bambu_snapshot`     | `snapshot`           | The printer camera's picture. It presses play when Bambu Studio has paused the live view                                |
 | `bambu_preview`      | `preview`            | Refuses while a print runs. Otherwise opens and reads the Send print job dialog, and returns a token. Sends nothing     |
 | `bambu_send`         | `send --token <t>`   | Sends the previewed job, after the checks and a person's yes                                                            |

@@ -34,13 +34,26 @@ describe("Screen", () => {
   });
 
   test("reads text and colour through the scripts", async () => {
-    const osa = new FakeOsa({ ocr: [{ t: "Send", x: 0, y: 0, w: 1, h: 1 }], colour: [1, 2, 3] });
+    const osa = new FakeOsa({
+      ocr: [{ t: "Send", x: 0, y: 0, w: 1, h: 1 }],
+      colour: (args: ReadonlyArray<string | number>) =>
+        Array.from({ length: (args.length - 1) / 4 }, (_, i) => [i + 1, 2, 3]),
+    });
     const screen = new Screen(new FakeRunner(), osa);
     expect(await screen.ocr("/a.png")).toEqual([{ t: "Send", x: 0, y: 0, w: 1, h: 1 }]);
     expect(await screen.colour("/a.png", { x: 0.1, y: 0.2, w: 0.3, h: 0.4 })).toEqual([1, 2, 3]);
+    const two = [
+      { x: 0.1, y: 0.2, w: 0.3, h: 0.4 },
+      { x: 0.5, y: 0.6, w: 0.01, h: 0.02 },
+    ];
+    expect(await screen.colours("/a.png", two)).toEqual([
+      [1, 2, 3],
+      [2, 2, 3],
+    ]);
     expect(osa.calls).toEqual([
       { name: "ocr", args: ["/a.png"] },
       { name: "colour", args: ["/a.png", 0.1, 0.2, 0.3, 0.4] },
+      { name: "colour", args: ["/a.png", 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.01, 0.02] },
     ]);
   });
 

@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import { cameraView, Studio, type StudioOptions, TESTED } from "../src/studio.js";
 import type { DeviceStatus, Instance, OcrItem, WebArea, WebItem } from "../src/types.js";
 import {
+  AMS_COLOURS,
   DIALOG,
   FakeOsa,
   FakeRunner,
@@ -12,6 +13,7 @@ import {
   instance,
   item,
   PROJECT,
+  STRIP,
 } from "./helpers.js";
 
 interface Setup {
@@ -197,10 +199,17 @@ describe("slice", () => {
   });
 });
 
+/** The AMS panel read on its own as nothing, and every colour sampled as the panel's grey. */
+function quiet(screen: FakeScreen) {
+  screen.ocrQueue.push([]);
+  screen.coloursQueue.push((boxes) => boxes.map(() => GREY));
+}
+
 describe("status", () => {
   test("reads the Device tab when it is showing", async () => {
     const { studio, screen, osa } = setup();
     screen.ocrQueue.push(fixture("device-printing"));
+    quiet(screen);
     const r = await studio.status();
     expect(r).toMatchObject({
       pid: 11,
@@ -216,6 +225,7 @@ describe("status", () => {
     runner.clock = new Date(2026, 11, 2, 18, 38, 24).getTime();
     const { studio, screen } = setup({ runner });
     screen.ocrQueue.push(fixture("device-printing-a3"));
+    quiet(screen);
     expect((await studio.status()).camera).toEqual({
       live: false,
       capturedAt: "2026-12-02 17:36:22",
@@ -224,9 +234,85 @@ describe("status", () => {
     });
   });
 
+  test("reads the AMS and the print controls of a real Device tab in one colour sampling", async () => {
+    const { studio, screen } = setup();
+    screen.ocrQueue.push(fixture("device-printing-a3"), fixture("device-ams-a3"));
+    screen.coloursQueue.push([...AMS_COLOURS, ...STRIP.pause]);
+    const r = await studio.status();
+    expect(r.ams).toEqual({
+      slots: [
+        { slot: "A1", material: "PLA", colour: "#000000" },
+        { slot: "A2", material: "PLA", colour: "#FFFFFF" },
+        { slot: "A3", material: "PLA", colour: "#F8F5F3" },
+        { slot: "A4", material: "PETG", colour: "#EFF0EF" },
+        { slot: "Ext", material: "?", colour: "#F9F9F9" },
+      ],
+      humidity: 29,
+      feeding: ["A3"],
+    });
+    expect(r.status).toMatchObject({ state: "printing", pauseReason: null });
+    // The AMS panel is read again on its own, cropped from the window's screenshot.
+    expect(screen.crops).toEqual([
+      { path: "/shot/1.png", box: expect.objectContaining({ h: expect.any(Number) }) },
+    ]);
+    expect(screen.crops[0]?.box.x).toBeCloseTo(0.6758, 3);
+    expect(screen.colouredMany.map((b) => b.length)).toEqual([15 + 22]);
+  });
+
+  test("calls a print paused when the resume control shows where pause usually is", async () => {
+    // Unproven live: the printing capture, with the strip's colours from a green triangle painted over its pause.
+    const { studio, screen } = setup();
+    screen.ocrQueue.push(fixture("device-printing-a3"), fixture("device-ams-a3"));
+    screen.coloursQueue.push([...AMS_COLOURS, ...STRIP.resume]);
+    expect((await studio.status()).status).toMatchObject({
+      state: "paused",
+      stage: "Printing",
+      pauseReason: null,
+    });
+  });
+
+  test("reads the words of a pause with the control", async () => {
+    const words = fixture("device-printing-a3").map((i) =>
+      i.t === "Printing" ? { ...i, t: "Paused (filament ran out)" } : i,
+    );
+    const { studio, screen } = setup();
+    screen.ocrQueue.push(words, fixture("device-ams-a3"));
+    screen.coloursQueue.push([...AMS_COLOURS, ...STRIP.resume]);
+    expect((await studio.status()).status).toMatchObject({
+      state: "paused",
+      pauseReason: "Paused (filament ran out)",
+    });
+  });
+
+  test("doesn't call a finished print, or a panel with no job, paused", async () => {
+    const finished = fixture("device-printing-a3").map((i) =>
+      i.t === "Printing" ? { ...i, t: "Finished" } : i,
+    );
+    const a = setup();
+    a.screen.ocrQueue.push(finished, []);
+    a.screen.coloursQueue.push((boxes) => boxes.map((_, k) => STRIP.resume[k] ?? GREY));
+    expect((await a.studio.status()).status.state).toBe("finished");
+    const noJob = fixture("device-printing-a3").filter(
+      (i) => !/gridfinity|^2 %$|^Printing$/.test(i.t) || i.y < 0.5,
+    );
+    const b = setup();
+    b.screen.ocrQueue.push(noJob, []);
+    b.screen.coloursQueue.push((boxes) => boxes.map((_, k) => STRIP.resume[k] ?? GREY));
+    expect((await b.studio.status()).status).toMatchObject({ state: "unknown", job: null });
+  });
+
+  test("samples nothing without an AMS panel or the progress panel's lines", async () => {
+    const { studio, screen } = setup();
+    screen.ocrQueue.push([item("Camera", 0.13, 0.07), item("Printing Progress", 0.13, 0.58)]);
+    const r = await studio.status();
+    expect(r.ams).toBeNull();
+    expect(screen.colouredMany).toEqual([]);
+  });
+
   test("clicks the Device tab's label when it isn't", async () => {
     const { studio, screen, osa, runner } = setup({ osa: { click: { clicked: true } } });
     screen.ocrQueue.push([item("Prepare", 0.04, 0.03)], strip(), fixture("device-printing"));
+    quiet(screen);
     expect((await studio.status({ pid: 11 })).status.state).toBe("preparing");
     const [args] = osa.named("click");
     expect(args?.slice(0, 6)).toEqual([11, "plate", PROJECT.x, PROJECT.y, PROJECT.w, PROJECT.h]);
@@ -244,6 +330,7 @@ describe("status", () => {
       [item("• Prepare", 0.04, 0.4), merged],
       fixture("device-printing"),
     );
+    quiet(screen);
     expect((await studio.status()).status.state).toBe("preparing");
     const x = ((osa.named("click")[0]?.[6] as number) - PROJECT.x) / PROJECT.w;
     expect(x).toBeGreaterThan(0.185);
@@ -256,6 +343,7 @@ describe("status", () => {
     const noise = [item("• Prepare", 0.036, 0.52), item("Sà ovia E moget ® Canben", 0.153, 0.5, 0.185, 0.3)];
     const whole = [item("Device", 0.5, 0.5), item("Få Device", 0.17, 0.03, 0.04, 0.019)];
     screen.ocrQueue.push([item("Prepare", 0.04, 0.03)], noise, whole, fixture("device-printing"));
+    quiet(screen);
     expect((await studio.status()).status.state).toBe("preparing");
     const [args] = osa.named("click");
     expect(args?.[6]).toBeCloseTo(PROJECT.x + 0.19 * PROJECT.w);
@@ -270,6 +358,7 @@ describe("status", () => {
       item("Model", 0.19, 0.08),
     ];
     screen.ocrQueue.push([item("Prepare", 0.04, 0.03)], strip(), storage, fixture("device-printing"));
+    quiet(screen);
     expect((await studio.status()).status.state).toBe("preparing");
     const clicks = osa.named("click");
     expect(clicks).toHaveLength(2);
@@ -280,6 +369,7 @@ describe("status", () => {
   test("gives back what it read when the Device tab shows neither", async () => {
     const { studio, screen, osa } = setup({ osa: { click: { clicked: true } } });
     screen.ocrQueue.push([item("Prepare", 0.04, 0.03)], strip(), [item("Update", 0.02, 0.176)]);
+    quiet(screen);
     expect((await studio.status()).status.state).toBe("unknown");
     expect(osa.named("click")).toHaveLength(1);
   });
@@ -291,12 +381,14 @@ describe("status", () => {
       [item("Prepare", 0.04, 0.4)],
       [item("Prepare", 0.04, 0.01)],
     );
+    quiet(screen);
     await expect(studio.status()).rejects.toMatchObject({ code: "NOT_FOUND" });
   });
 
   test("shows the window before every screenshot", async () => {
     const { studio, screen, osa } = setup({ osa: { reveal: { raised: true, shown: true } } });
     screen.ocrQueue.push(fixture("device-printing"));
+    quiet(screen);
     await studio.status();
     expect(osa.named("reveal")).toEqual([[11, "plate"]]);
     expect(osa.calls.map((c) => c.name)).toEqual(["instances", "reveal"]);
@@ -1057,6 +1149,7 @@ describe("cameraView", () => {
     layer: null,
     remaining: null,
     finish: null,
+    pauseReason: null,
     cameraLive: null,
     cameraCapturedAt: null,
     ...over,

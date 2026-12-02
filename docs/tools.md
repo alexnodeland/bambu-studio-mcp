@@ -118,8 +118,8 @@ Slice the plate and wait until it can be printed.
 The printer's state, read from Bambu Studio's Device tab.
 
 - **Takes:** an instance.
-- **Does:** reads the window. If the Device tab isn't showing, it clicks the tab's label in the tab strip, waits a moment and reads again. Nothing else is clicked, and nothing on the printer changes. The MCP tool is marked read-only.
-- **Returns:** `pid`, `image` (the window), `camera` (see [snapshot](#snapshot)) and `status`:
+- **Does:** reads the window. If the Device tab isn't showing, it clicks the tab's label in the tab strip, waits a moment and reads again. Then it reads the AMS panel again on its own (text recognition reads its small labels much better there), and samples colours in the screenshot: each AMS slot's swatch and its path to the nozzle, and the print controls beside the progress bar. Nothing else is clicked, and nothing on the printer changes. The MCP tool isn't marked read-only, since it may click the tab.
+- **Returns:** `pid`, `image` (the window), `camera` (see [snapshot](#snapshot)), `ams` (below) and `status`:
 
   | Field              | What it is                                                                                                                                                              |
   | ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -133,8 +133,21 @@ The printer's state, read from Bambu Studio's Device tab.
   | `finish`           | The estimated finish time, as Bambu Studio shows it: `00:34`, or `00:34 +1` when its green badge says it falls on the next day                                          |
   | `cameraLive`       | `true` when the camera shows its Live mark, `false` when it shows an older still or its view is closed, `null` when it shows neither                                    |
   | `cameraCapturedAt` | When the camera's still was taken (`2026-12-02 17:36:22`, the app's local time), when Bambu Studio shows a still rather than live video                                 |
+  | `pauseReason`      | What the Device tab says paused the print, such as "Paused (filament ran out)", when it says; otherwise `null`                                                          |
 
   `state` comes from the stage's words where it has any (finished, paused, canceled, failed, idle, or a preparing step such as downloading, homing, heating or levelling). Without them, a percentage below 100 means `printing`. Without a stage or a percentage, or without the Printing Progress panel, it is `unknown`. Any field it can't read is `null`.
+
+  **A pause** is `paused`, from either of two things. Its words: a stage such as "Paused (filament ran out)", "Paused by the user" or "M400 pause", or "Paused", "Pause" or "Filament runout" elsewhere in the progress panel (never in the job's name). Or its control: Bambu Studio draws a green resume triangle where the orange pause bars usually are, right of the progress bar and just left of the red stop square; while a job shows, that makes the state `paused` even when the words don't say so. **Unproven live:** no paused Device tab has been captured yet. The words come from Bambu Studio's own stage list, and the control from its icons (`print_control_resume`, #00AE42; `print_control_pause`, #FF6F00), tested on the printing capture with a green triangle painted over its pause bars.
+
+  `ams` is `null` when the Device tab shows no AMS panel (its Auto-refill button isn't read). Otherwise:
+
+  | Field      | What it is                                                                                                                                                                                                                                                                                                                                                                              |
+  | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+  | `slots`    | Each slot read, left to right, then `Ext`: its `slot` (`A1` to `A4`, another unit's letter when the panel shows another, or `Ext`), its `material` as written on it (`PLA`, `PETG`, or `?` when Bambu Studio doesn't know it, as `Ext` shows with nothing set), and its `colour`, sampled from its swatch, such as `#F8F5F3`. A transparent filament's checkerboard reads as light grey |
+  | `humidity` | The AMS's humidity, in percent, when it reads cleanly; otherwise `null`                                                                                                                                                                                                                                                                                                                 |
+  | `feeding`  | The slots whose path to a nozzle is drawn bold: the filament loaded in that nozzle, which feeds the print. Empty when no path is bold, as at layer 0 and while the job downloaded on 2026-12-02                                                                                                                                                                                         |
+
+  The four AMS slots are named left to right when all four are read. Otherwise by the slot labels read above them, and the spacing those give; a slot that can't be named is left out. A path counts as bold when its sample sits nearer the mix of its filament's colour and the panel than the thin paths' grey, and the two are apart: a filament whose colour mixes to that grey isn't guessed at. Read from a real capture and from the live printer (2026-12-02): A1 to A4, `Ext`, 29 % and A3 feeding.
 
   Text recognition misreads some of these, and the parser puts back what it can tell: a stage one letter off one Bambu Studio has ("Printind" is "Printing"), and in the time left a letter O or I read for a 0 or a 1 ("-Omin" is `0min`). The time left is also found when it was read on one line with the layer.
 

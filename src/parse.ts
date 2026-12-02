@@ -1,5 +1,7 @@
 import { BsmError } from "./errors.js";
+import type { Rgb } from "./screen.js";
 import type {
+  Ams,
   Box,
   DeviceStatus,
   Expect,
@@ -287,6 +289,30 @@ function cameraLive(items: readonly OcrItem[]): boolean | null {
   return items.some((i) => clean(i.t) === "Live") ? true : null;
 }
 
+/** The Printing Progress panel's lines under its label. */
+function regionOf(items: readonly OcrItem[], label: OcrItem): OcrItem[] {
+  return items.filter((i) => i.y > label.y + 0.01 && i.y < label.y + 0.15);
+}
+
+/**
+ * The percentage, and the item in its place: the percentage, or the "N/A" read there while the printer fetches
+ * a job (the stage under it then says "Downloading..."). With no job, the name's line above reads "N/A" too.
+ */
+function percentOf(
+  region: readonly OcrItem[],
+  label: OcrItem,
+): { pct: OcrItem | undefined; anchor: OcrItem | undefined } {
+  const pct = region.find((i) => /^\d{1,3}\s*%$/.test(clean(i.t)));
+  const anchor =
+    pct ??
+    region
+      .filter((i) => i.x > label.x + 0.04 && i.x < label.x + 0.2)
+      .sort(byY)
+      .slice(1)
+      .find((i) => clean(i.t) === "N/A");
+  return { pct, anchor };
+}
+
 export function parseDevice(items: readonly OcrItem[]): DeviceStatus {
   const sidebar = items.filter((i) => i.x < 0.12 && i.y > 0.05 && i.y < 0.1).sort(byY)[0];
   const captured = items.map((i) => CAPTURED.exec(i.t)?.[1]).find((c) => c !== undefined);
@@ -299,25 +325,17 @@ export function parseDevice(items: readonly OcrItem[]): DeviceStatus {
     layer: null,
     remaining: null,
     finish: null,
+    pauseReason: null,
     cameraLive: cameraLive(items),
     cameraCapturedAt: captured === undefined ? null : captured.replace(/\s+/, " "),
   };
   const label = labelled(items, "Printing Progress");
   if (label === undefined) return base;
 
-  const region = items.filter((i) => i.y > label.y + 0.01 && i.y < label.y + 0.15);
-  const pct = region.find((i) => /^\d{1,3}\s*%$/.test(clean(i.t)));
+  const region = regionOf(items, label);
+  const { pct, anchor } = percentOf(region, label);
   const percent = pct ? Number.parseInt(clean(pct.t), 10) : null;
-  // While the printer fetches a job, the percentage reads "N/A" under the job's name, and the stage under it
-  // "Downloading...". With no job, the name's line reads "N/A" too.
   const column = (i: OcrItem) => i.x > label.x + 0.04 && i.x < label.x + 0.2;
-  const anchor =
-    pct ??
-    region
-      .filter(column)
-      .sort(byY)
-      .slice(1)
-      .find((i) => clean(i.t) === "N/A");
   const stageItem = anchor
     ? region.filter((i) => Math.abs(i.x - anchor.x) < 0.03 && i.y > anchor.y + 0.01).sort(byY)[0]
     : undefined;
@@ -331,10 +349,17 @@ export function parseDevice(items: readonly OcrItem[]): DeviceStatus {
   const remaining = region.map((i) => remainingOf(i.t)).find((r) => r !== null);
   const finishItem = items.find((i) => (afterFinish(i.t) ?? "") !== "");
   const stage = stageItem ? stageOf(clean(stageItem.t)) : null;
+  // A pause shows as its stage ("Paused (filament ran out)", "Paused by the user", "M400 pause"), or as words
+  // elsewhere in the panel. Unproven live: no paused Device tab has been captured yet.
+  const paused = [stageItem, ...region.filter((i) => i !== jobItem && i !== stageItem)].find(
+    (i) => i !== undefined && PAUSED.test(i.t),
+  );
+  const state = canceled ? "canceled" : paused ? "paused" : deriveState(stage, percent);
 
   return {
     ...base,
-    state: canceled ? "canceled" : deriveState(stage, percent),
+    state,
+    pauseReason: paused ? clean(paused.t) : null,
     job: jobItem ? clean(jobItem.t) : null,
     stage,
     percent,
@@ -352,6 +377,9 @@ function afterFinish(text: string): string | null {
   const at = text.indexOf(FINISH);
   return at < 0 ? null : text.slice(at + FINISH.length).trim();
 }
+
+/** Words that say a print is paused, or why. */
+const PAUSED = /\bpaus(?:e|ed|ing)\b|filament run ?out|ran out/i;
 
 /**
  * The estimated finish time as shown, "00:34", and the green badge beside it when it falls on a later day:
@@ -457,4 +485,228 @@ export function parseHistory(items: readonly WebItem[]): { entries: HistoryEntry
     });
   });
   return { entries, complete: t.includes("No more data") };
+}
+
+/** Points to a fraction of the window, across or down. */
+interface Size {
+  w: number;
+  h: number;
+}
+
+/** A colour's hue in degrees, its saturation and its brightest channel. */
+function hsv([r, g, b]: Rgb): { hue: number; sat: number; max: number } {
+  const max = Math.max(r, g, b);
+  const span = max - Math.min(r, g, b);
+  if (span === 0) return { hue: 0, sat: 0, max };
+  const h = max === r ? ((g - b) / span) % 6 : max === g ? (b - r) / span + 2 : (r - g) / span + 4;
+  return { hue: (h * 60 + 360) % 360, sat: span / max, max };
+}
+
+/**
+ * Boxes to sample along the progress bar's line, right of its end, where Bambu Studio draws its print controls:
+ * the parts skip icon, then pause (two orange bars, #FF6F00) or resume (a green triangle, #00AE42), then stop
+ * (red). The bar runs under the percentage's line, to where that line's right half (the layer and the time
+ * left) ends, halfway down to the next line. Null when those lines aren't read.
+ */
+export function controlStrip(items: readonly OcrItem[], size: Size): Box[] | null {
+  const label = labelled(items, "Printing Progress");
+  if (label === undefined) return null;
+  const region = regionOf(items, label);
+  const { anchor } = percentOf(region, label);
+  if (anchor === undefined) return null;
+  // Without the line's right half, the bar's end is unknown, and boxes from the percentage on would fall on the
+  // bar itself, whose filled part is green.
+  const right = region.filter((i) => Math.abs(i.y - anchor.y) < 0.01 && i.x > label.x + 0.25);
+  if (right.length === 0) return null;
+  const end = Math.max(...right.map((i) => i.x + i.w));
+  const top = Math.max(...[anchor, ...right].map((i) => i.y + i.h));
+  const next = region.filter((i) => i.y > top).sort(byY)[0];
+  // The next line sits about 0.025 of the window lower; much further, and it isn't the one under the bar.
+  if (next === undefined || next.y - top > 0.035) return null;
+  const mid = (top + next.y) / 2;
+  return Array.from({ length: 22 }, (_, k) => ({
+    x: end + (10 + 6 * k) / size.w,
+    y: mid - 4 / size.h,
+    w: 6 / size.w,
+    h: 8 / size.h,
+  }));
+}
+
+/**
+ * Which control the strip shows: "pause" (orange) while a print runs, "resume" (green) while it is paused. Only
+ * the few boxes just left of the red stop square count: when the time left isn't read, the strip starts earlier,
+ * on the progress bar, whose filled part is green too; the stop square isn't in reach then, and nothing is said.
+ */
+export function controlsShown(colours: readonly Rgb[]): "pause" | "resume" | null {
+  const kinds = colours.map((c) => {
+    const { hue, sat, max } = hsv(c);
+    if (sat <= 0.25 || max < 90) return null;
+    if (hue < 15 || hue >= 345) return "red";
+    if (hue < 45) return "orange";
+    return hue >= 90 && hue < 170 ? "green" : null;
+  });
+  const stop = kinds.indexOf("red");
+  // Pause or resume sits about 30 points left of the stop square: within eight boxes of 6 points.
+  const before = stop < 0 ? [] : kinds.slice(Math.max(0, stop - 8), stop);
+  if (before.includes("orange")) return "pause";
+  return before.includes("green") ? "resume" : null;
+}
+
+/**
+ * The AMS panel's box in the window, to read again on its own: text recognition reads its small labels far
+ * better there than in the whole window, which missed "PETG" and "?" (2026-12-02). It ends under the
+ * Auto-refill button and starts 260 points above it, left of it to the window's right edge.
+ */
+export function amsBox(items: readonly OcrItem[], size: Size): Box | null {
+  const refill = labelled(items, "Auto-refill");
+  if (refill === undefined) return null;
+  const x = Math.max(0, refill.x - 30 / size.w);
+  const y = Math.max(0, refill.y - 260 / size.h);
+  return { x, y, w: 1 - x, h: refill.y + refill.h + 20 / size.h - y };
+}
+
+/** One slot read in the AMS panel, and where to sample its swatch, its path below, and the panel beside that. */
+export interface AmsSpot {
+  slot: string;
+  material: string;
+  swatch: Box;
+  path: Box;
+  beside: Box;
+}
+
+const SLOT_LABEL = /^([A-D])([1-4])/;
+
+/**
+ * The AMS panel's slots, from its own reading in window coordinates: each slot's material is written on its
+ * swatch ("PLA", "PETG", or "?"), in a row; "Ext" heads the external spool's column. The four AMS slots are
+ * named left to right when all four are read. Otherwise by the slot labels above them that were read ("A2",
+ * "АЗ"; A1's and A4's sit on icons and weren't), and the spacing they give; a slot that can't be named is left
+ * out. Sizes in points are from Bambu Studio 02.09.02.62 on an X2D.
+ */
+export function amsSpots(
+  items: readonly OcrItem[],
+  size: Size,
+): { spots: AmsSpot[]; humidity: number | null } {
+  const ext = labelled(items, "Ext");
+  const centre = (i: OcrItem) => i.x + i.w / 2;
+  // clean() would drop a lone "?", which is all the slot of an unknown filament says.
+  const unknown = (i: OcrItem) => i.t.trim() === "?";
+  const named = items.filter((i) => MATERIAL.test(clean(i.t)) || unknown(i));
+  const row = named.map((i) => i.y).sort((a, b) => a - b)[Math.floor(named.length / 2)] ?? 0;
+  const swatches = named.filter((i) => Math.abs(i.y - row) < 0.02).sort((a, b) => a.x - b.x);
+  const isExt = (i: OcrItem) =>
+    ext !== undefined && i.y > ext.y && Math.abs(centre(i) - centre(ext)) < 25 / size.w;
+  const ams = swatches.filter((i) => !isExt(i) && (ext === undefined || centre(i) < ext.x));
+  const labels = items
+    .map((i) => ({ m: SLOT_LABEL.exec(clean(i.t)), x: centre(i), y: i.y }))
+    .filter((l): l is { m: RegExpExecArray; x: number; y: number } => l.m !== null && l.y < row);
+  const unit = labels[0]?.m[1] ?? "A";
+  const numbers = slotNumbers(
+    ams.map(centre),
+    labels.map((l) => ({ x: l.x, n: Number(l.m[2]) })),
+  );
+  const spot = (i: OcrItem, slot: string): AmsSpot => {
+    const cx = centre(i);
+    const cy = i.y + i.h / 2;
+    const box = (dx: number, dy: number, w: number, h: number) => ({
+      x: cx + dx / size.w,
+      y: cy + dy / size.h,
+      w: w / size.w,
+      h: h / size.h,
+    });
+    const material = unknown(i) ? "?" : (MATERIAL.exec(clean(i.t)) as RegExpExecArray)[0].toUpperCase();
+    // The swatch's body above its word; its path to the nozzle, 46 points under the word's middle; and the
+    // panel just right of that path.
+    return {
+      slot,
+      material,
+      swatch: box(-12, -25, 24, 14),
+      path: box(-4, 46, 8, 10),
+      beside: box(9, 46, 8, 10),
+    };
+  };
+  const spots = ams.flatMap((i, k) => {
+    const n = numbers[k];
+    return n === undefined ? [] : [spot(i, `${unit}${n}`)];
+  });
+  const extSwatch = swatches.find(isExt);
+  if (extSwatch !== undefined) spots.push(spot(extSwatch, "Ext"));
+  const humid = items
+    .filter((i) => i.y < row && (ext === undefined || i.x < ext.x))
+    .map((i) => /^(\d{1,3})\s?%$/.exec(clean(i.t)))
+    .find((m) => m !== null);
+  const humidity = humid ? Number(humid[1]) : null;
+  return { spots, humidity: humidity !== null && humidity <= 100 ? humidity : null };
+}
+
+/**
+ * Each column's slot number (1 to 4), or undefined. Four columns are 1 to 4. Otherwise a column under a label
+ * takes its number, and the others are placed from a labelled one by the spacing: two labels give it, or, with
+ * three columns of four, the narrowest gap between neighbours.
+ */
+function slotNumbers(
+  xs: readonly number[],
+  labels: ReadonlyArray<{ x: number; n: number }>,
+): Array<number | undefined> {
+  if (xs.length === 4) return [1, 2, 3, 4];
+  const gaps = xs.slice(1).map((x, k) => x - (xs[k] as number));
+  const [a, b] = labels;
+  const pitch =
+    a !== undefined && b !== undefined && a.n !== b.n
+      ? (b.x - a.x) / (b.n - a.n)
+      : xs.length === 3
+        ? Math.min(...gaps)
+        : null;
+  if (a === undefined || pitch === null || pitch <= 0) {
+    return xs.map((x) => labels.find((l) => Math.abs(l.x - x) < 0.005)?.n);
+  }
+  return xs.map((x) => {
+    const n = a.n + Math.round((x - a.x) / pitch);
+    const off = Math.abs(a.x + (n - a.n) * pitch - x);
+    return n >= 1 && n <= 4 && off < pitch / 4 ? n : undefined;
+  });
+}
+
+const hex = (rgb: Rgb) =>
+  `#${rgb
+    .map((c) => c.toString(16).padStart(2, "0"))
+    .join("")
+    .toUpperCase()}`;
+const distance = (a: Rgb, b: Rgb) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+
+/**
+ * The AMS from its spots and their three sampled colours each (swatch, path, beside). A path is drawn bold, in
+ * its filament's colour, from the slot that feeds a nozzle, and thin and grey from the others: a sample over a
+ * bold path is about half the filament's colour and half the panel, and differs from the thin ones. It counts
+ * as bold when it sits nearer that mix than the paths' median, and the two are apart, so a filament whose
+ * colour mixes to the thin grey is never guessed at.
+ */
+export function readAms(
+  read: { spots: readonly AmsSpot[]; humidity: number | null },
+  colours: readonly Rgb[],
+): Ams {
+  const sampled = read.spots.map((s, k) => {
+    const [swatch, path, beside] = [0, 1, 2].map((j) => colours[3 * k + j] ?? ([0, 0, 0] as const)) as [
+      Rgb,
+      Rgb,
+      Rgb,
+    ];
+    const bold: Rgb = [(swatch[0] + beside[0]) / 2, (swatch[1] + beside[1]) / 2, (swatch[2] + beside[2]) / 2];
+    return { slot: s.slot, material: s.material, swatch, path, bold };
+  });
+  const brightness = (c: Rgb) => c[0] + c[1] + c[2];
+  const thin = sampled.map((s) => s.path).sort((p, q) => brightness(p) - brightness(q))[
+    Math.floor(sampled.length / 2)
+  ] as Rgb;
+  const feeding =
+    sampled.length < 3
+      ? []
+      : sampled
+          .filter((s) => distance(s.bold, thin) > 25 && distance(s.path, s.bold) < distance(s.path, thin))
+          .map((s) => s.slot);
+  return {
+    slots: sampled.map((s) => ({ slot: s.slot, material: s.material, colour: hex(s.swatch) })),
+    humidity: read.humidity,
+    feeding,
+  };
 }

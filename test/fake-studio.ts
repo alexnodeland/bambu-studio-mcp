@@ -22,6 +22,7 @@ const status: DeviceStatus = {
   layer: null,
   remaining: null,
   finish: null,
+  pauseReason: null,
   cameraLive: null,
   cameraCapturedAt: null,
 };
@@ -67,7 +68,7 @@ export class FakeStudio implements StudioLike {
 
   async status(target?: Target): Promise<StatusResult> {
     this.note("status", target);
-    return { pid: 11, status, camera, image: "/shot/status.png" };
+    return { pid: 11, status, ams: null, camera, image: "/shot/status.png" };
   }
 
   async snapshot(target?: Target) {

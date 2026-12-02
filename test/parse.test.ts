@@ -1,7 +1,11 @@
 import { describe, expect, test } from "vitest";
 import { BsmError } from "../src/errors.js";
 import {
+  amsBox,
+  amsSpots,
   clean,
+  controlStrip,
+  controlsShown,
   deriveState,
   diffDialogs,
   isPending,
@@ -9,11 +13,13 @@ import {
   parseDevice,
   parseHistory,
   parseSendDialog,
+  readAms,
   toSeconds,
   unmet,
 } from "../src/parse.js";
-import type { SendDialog, WebItem } from "../src/types.js";
-import { fixture, item } from "./helpers.js";
+import type { Rgb } from "../src/screen.js";
+import type { Box, OcrItem, SendDialog, WebItem } from "../src/types.js";
+import { AMS_COLOURS, CAPTURE, fixture, item, STRIP } from "./helpers.js";
 
 describe("clean", () => {
   test("drops leading icons and bullets", () => {
@@ -208,6 +214,7 @@ describe("parseDevice", () => {
       layer: { current: 0, total: 254 },
       remaining: "1h26min",
       finish: "15:47",
+      pauseReason: null,
       cameraLive: false,
       cameraCapturedAt: "2026-12-01 14:21:41",
     });
@@ -231,6 +238,7 @@ describe("parseDevice", () => {
       layer: null,
       remaining: null,
       finish: null,
+      pauseReason: null,
       cameraLive: null,
       cameraCapturedAt: null,
     });
@@ -261,6 +269,7 @@ describe("parseDevice", () => {
       layer: { current: 1, total: 185 },
       remaining: "6h43min",
       finish: "00:34 +1",
+      pauseReason: null,
       cameraLive: false,
       cameraCapturedAt: "2026-12-02 17:36:22",
     });
@@ -476,5 +485,230 @@ describe("parseHistory", () => {
     );
     expect(page.complete).toBe(false);
     expect(page.entries.map((e) => [e.title, e.result])).toEqual([["Last", null]]);
+  });
+});
+
+/** The AMS panel's own reading of the printing capture, put back into the window's terms as status does. */
+function amsItems(): OcrItem[] {
+  const box = amsBox(fixture("device-printing-a3"), CAPTURE) as Box;
+  return fixture("device-ams-a3").map((i) => ({
+    t: i.t,
+    x: box.x + i.x * box.w,
+    y: box.y + i.y * box.h,
+    w: i.w * box.w,
+    h: i.h * box.h,
+  }));
+}
+
+describe("the AMS panel", () => {
+  test("is found under the Auto-refill button, and not without it", () => {
+    const box = amsBox(fixture("device-printing-a3"), CAPTURE);
+    expect(box?.x).toBeCloseTo(0.6758, 3);
+    expect(box?.y).toBeCloseTo(0.3215, 3);
+    expect((box?.x ?? 0) + (box?.w ?? 0)).toBe(1);
+    expect(amsBox([item("Printing Progress", 0.13, 0.58)], CAPTURE)).toBeNull();
+    expect(amsBox([item("Auto-refill", 0.01, 0.01)], CAPTURE)).toMatchObject({ x: 0, y: 0 });
+  });
+
+  test("reads a real panel: four slots left to right, Ext, and the humidity", () => {
+    const { spots, humidity } = amsSpots(amsItems(), CAPTURE);
+    expect(spots.map((s) => [s.slot, s.material])).toEqual([
+      ["A1", "PLA"],
+      ["A2", "PLA"],
+      ["A3", "PLA"],
+      ["A4", "PETG"],
+      ["Ext", "?"],
+    ]);
+    expect(humidity).toBe(29);
+    // A1's swatch sits 1291 to 1343 points across the window and 549 to 628 down; its path runs below it.
+    const [a1] = spots;
+    expect((a1?.swatch.x ?? 0) * CAPTURE.w).toBeGreaterThan(1300);
+    expect(((a1?.swatch.x ?? 0) + (a1?.swatch.w ?? 0)) * CAPTURE.w).toBeLessThan(1335);
+    expect((a1?.swatch.y ?? 0) * CAPTURE.h).toBeGreaterThan(552);
+    expect((a1?.path.y ?? 0) * CAPTURE.h).toBeGreaterThan(628);
+  });
+
+  test("names slots by the labels read when it doesn't read all four", () => {
+    // Edited from the real reading: A1 left empty (no word on it), and the labels A2 and "АЗ" read above.
+    const items = amsItems().filter((i) => !(i.t === "PLA" && i.x < 0.71));
+    const above = (t: string, near: OcrItem) => ({ ...near, t, y: near.y - 0.04 });
+    const [a2, a3] = items.filter((i) => i.t === "PLA");
+    const labelled = [...items, above("A2", a2 as OcrItem), above("АЗ", a3 as OcrItem)];
+    expect(amsSpots(labelled, CAPTURE).spots.map((s) => s.slot)).toEqual(["A2", "A3", "A4", "Ext"]);
+    // One label, and three slots whose narrowest gap is one slot's width.
+    const one = [...items, above("A3", a3 as OcrItem)];
+    expect(amsSpots(one, CAPTURE).spots.map((s) => s.slot)).toEqual(["A2", "A3", "A4", "Ext"]);
+    // Another unit's letter is kept.
+    const b = [...items, above("B2", a2 as OcrItem)];
+    expect(amsSpots(b, CAPTURE).spots.map((s) => s.slot)).toEqual(["B2", "B3", "B4", "Ext"]);
+  });
+
+  test("leaves out slots it can't name, and a humidity that doesn't read cleanly", () => {
+    // Two slots, no labels: no way to tell which they are.
+    const two = amsItems().filter((i) => !/^PLA$/.test(i.t) || i.x > 0.76);
+    expect(amsSpots(two, CAPTURE).spots.map((s) => s.slot)).toEqual(["Ext"]);
+    // Two slots under one label: that one only.
+    const [a3] = two.filter((i) => i.t === "PLA");
+    const label = { ...(a3 as OcrItem), t: "A3", y: (a3 as OcrItem).y - 0.04 };
+    expect(amsSpots([...two, label], CAPTURE).spots.map((s) => s.slot)).toEqual(["A3", "Ext"]);
+    // A label far from any slot names none, and a column off the spacing isn't named.
+    const far = { ...label, x: label.x + 0.3 };
+    expect(amsSpots([...two, far], CAPTURE).spots.map((s) => s.slot)).toEqual(["Ext"]);
+    const odd = amsItems().map((i) => (i.t === "PETG" ? { ...i, x: i.x - 0.012 } : i));
+    const pla = odd.filter((i) => i.t === "PLA");
+    const twoLabels = [
+      ...odd.filter((i) => i !== pla[0]),
+      { ...(pla[1] as OcrItem), t: "A2", y: 0.36 },
+      { ...(pla[2] as OcrItem), t: "A3", y: 0.36 },
+    ];
+    expect(amsSpots(twoLabels, CAPTURE).spots.map((s) => s.slot)).toEqual(["A2", "A3", "Ext"]);
+    const muddled = amsItems().map((i) => (i.t === "29%" ? { ...i, t: "• 26% O-" } : i));
+    expect(amsSpots(muddled, CAPTURE).humidity).toBeNull();
+    const over = amsItems().map((i) => (i.t === "29%" ? { ...i, t: "290%" } : i));
+    expect(amsSpots(over, CAPTURE).humidity).toBeNull();
+  });
+
+  test("reads a panel with no Ext column, and one with nothing on it", () => {
+    const noExt = amsItems().filter((i) => i.t !== "Ext" && i.t !== "?");
+    expect(amsSpots(noExt, CAPTURE).spots.map((s) => s.slot)).toEqual(["A1", "A2", "A3", "A4"]);
+    expect(amsSpots([], CAPTURE)).toEqual({ spots: [], humidity: null });
+  });
+
+  test("takes each slot's colour from its swatch, and finds the bold path from A3", () => {
+    const read = amsSpots(amsItems(), CAPTURE);
+    expect(readAms(read, AMS_COLOURS)).toEqual({
+      slots: [
+        { slot: "A1", material: "PLA", colour: "#000000" },
+        { slot: "A2", material: "PLA", colour: "#FFFFFF" },
+        { slot: "A3", material: "PLA", colour: "#F8F5F3" },
+        { slot: "A4", material: "PETG", colour: "#EFF0EF" },
+        { slot: "Ext", material: "?", colour: "#F9F9F9" },
+      ],
+      humidity: 29,
+      feeding: ["A3"],
+    });
+  });
+
+  test("finds no feeding path when every path is thin, as at layer 0 and while downloading", () => {
+    const thin = AMS_COLOURS.map((c, k) => (k === 7 ? ([99, 99, 103] as const) : c));
+    expect(readAms(amsSpots(amsItems(), CAPTURE), thin).feeding).toEqual([]);
+  });
+
+  test("finds a black filament's bold path, darker than the panel", () => {
+    const black = AMS_COLOURS.map((c, k) =>
+      k === 1 ? ([35, 35, 38] as const) : k === 7 ? ([99, 99, 103] as const) : c,
+    );
+    expect(readAms(amsSpots(amsItems(), CAPTURE), black).feeding).toEqual(["A1"]);
+  });
+
+  test("doesn't guess with fewer than three paths, or a filament whose mix is the thin grey", () => {
+    const read = amsSpots(amsItems(), CAPTURE);
+    expect(readAms({ ...read, spots: read.spots.slice(2, 4) }, AMS_COLOURS.slice(6, 12)).feeding).toEqual([]);
+    const grey = AMS_COLOURS.map((c, k) =>
+      k === 6 ? ([128, 128, 130] as const) : k === 7 ? ([99, 99, 103] as const) : c,
+    );
+    expect(readAms(read, grey).feeding).toEqual([]);
+    expect(readAms(read, []).slots[0]?.colour).toBe("#000000");
+  });
+});
+
+describe("the print controls", () => {
+  test("are sampled along the bar's line, over the real pause icon", () => {
+    const strip = controlStrip(fixture("device-printing-a3"), CAPTURE) as Box[];
+    expect(strip).toHaveLength(22);
+    // The orange bars were found at 0.5552 to 0.5614 across and 0.6543 to 0.6632 down.
+    expect(strip.some((b) => b.x < 0.5583 && b.x + b.w > 0.5583)).toBe(true);
+    expect(strip[0]?.y).toBeGreaterThan(0.653);
+    expect((strip[0]?.y ?? 0) + (strip[0]?.h ?? 0)).toBeLessThan(0.6632);
+    expect(controlStrip(fixture("device-downloading"), CAPTURE)).toHaveLength(22);
+  });
+
+  test("aren't sampled without the panel, its layer line, or a line under it", () => {
+    expect(controlStrip([item("Camera", 0.13, 0.07)], CAPTURE)).toBeNull();
+    expect(controlStrip([item("Printing Progress", 0.13, 0.58)], CAPTURE)).toBeNull();
+    const panel = item("Printing Progress", 0.13, 0.58);
+    const percent = item("2 %", 0.205, 0.632, 0.02, 0.015);
+    const layer = item("Layer: 1/185", 0.43, 0.634, 0.04, 0.01);
+    // No layer line: where the bar ends is unknown.
+    expect(controlStrip([panel, percent, item("Printing", 0.205, 0.67)], CAPTURE)).toBeNull();
+    // No line under it, or one too far down to be the next.
+    expect(controlStrip([panel, percent, layer], CAPTURE)).toBeNull();
+    expect(
+      controlStrip([panel, percent, layer, item("The task was canceled.", 0.13, 0.7267)], CAPTURE),
+    ).toBeNull();
+    expect(controlStrip([panel, percent, layer, item("Printing", 0.205, 0.67)], CAPTURE)).toHaveLength(22);
+  });
+
+  test.each([
+    ["pause", "pause"],
+    ["resume", "resume"],
+    ["grey", null],
+  ] as const)("read as %s show %s", (strip, shown) => {
+    expect(controlsShown(STRIP[strip])).toBe(shown);
+  });
+
+  test("tell the red stop and grey from orange", () => {
+    expect(
+      controlsShown([
+        [205, 71, 52],
+        [120, 120, 120],
+        [0, 0, 0],
+      ]),
+    ).toBeNull();
+    expect(controlsShown([[90, 60, 200]])).toBeNull();
+  });
+
+  test("say nothing over the progress bar's green fill when the time left wasn't read", () => {
+    // Edited from the real reading: without "-6h43min", the bar's end is taken from the layer's line, and the
+    // boxes start on the bar (0.479), never reaching the stop square (0.573).
+    const items = fixture("device-printing-a3").filter((i) => i.t !== "-6h43min");
+    const strip = controlStrip(items, CAPTURE) as Box[];
+    expect(strip[0]?.x).toBeLessThan(0.51);
+    expect((strip.at(-1)?.x ?? 1) + (strip.at(-1)?.w ?? 0)).toBeLessThan(0.5734);
+    // Late in a print, the bar is filled green (#00AE42) up to its end at 0.51; then the panel, then pause.
+    const late = strip.map(
+      (b): Rgb =>
+        b.x + b.w <= 0.51 ? [0, 174, 66] : b.x > 0.555 && b.x < 0.561 ? [141, 94, 62] : [59, 59, 64],
+    );
+    expect(late.some((c) => c[1] === 174)).toBe(true);
+    expect(controlsShown(late)).toBeNull();
+  });
+
+  test("count only the control just left of the stop square", () => {
+    const green: Rgb = [0, 174, 66];
+    const grey: Rgb = [59, 59, 64];
+    const red: Rgb = [205, 71, 52];
+    expect(controlsShown([green, ...Array<Rgb>(9).fill(grey), red])).toBeNull();
+    expect(controlsShown([green, grey, red])).toBe("resume");
+  });
+});
+
+describe("a pause", () => {
+  // Edited from the real printing reading: no paused Device tab has been captured.
+  const paused = (stage: string) =>
+    fixture("device-printing-a3").map((i) => (i.t === "Printing" ? { ...i, t: stage } : i));
+
+  test("is read from the stage, with its reason", () => {
+    expect(parseDevice(paused("Paused (filament ran out)"))).toMatchObject({
+      state: "paused",
+      stage: "Paused (filament ran out)",
+      pauseReason: "Paused (filament ran out)",
+    });
+  });
+
+  test("is read from words elsewhere in the panel", () => {
+    const items = [...fixture("device-printing-a3"), item("Filament runout", 0.3, 0.7)];
+    expect(parseDevice(items)).toMatchObject({
+      state: "paused",
+      stage: "Printing",
+      pauseReason: "Filament runout",
+    });
+  });
+
+  test("isn't read from a job's name", () => {
+    const items = fixture("device-printing-a3").map((i) =>
+      i.t === "gridfinity-tray-6x5-x1" && i.y > 0.5 ? { ...i, t: "pause-test" } : i,
+    );
+    expect(parseDevice(items)).toMatchObject({ state: "printing", job: "pause-test", pauseReason: null });
   });
 });
