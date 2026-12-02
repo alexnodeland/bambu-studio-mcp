@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.6.0](https://github.com/alexnodeland/bambu-studio-mcp/compare/bambu-studio-mcp-v0.5.0...bambu-studio-mcp-v0.6.0) (2026-12-02)
+
+
+### Features
+
+* find-project finds a print's project file from Bambu Studio's recent projects and your folders, to open it again ([#18](https://github.com/alexnodeland/bambu-studio-mcp/issues/18)) ([ab57dee](https://github.com/alexnodeland/bambu-studio-mcp/commit/ab57deec711923346caaa23b7af5f288d048d162))
+* preview refuses a dialog that maps another spool than the slots asked, and slot-colour gives the colour that picks a slot ([#22](https://github.com/alexnodeland/bambu-studio-mcp/issues/22)) ([ef9b139](https://github.com/alexnodeland/bambu-studio-mcp/commit/ef9b139cee76b71b7320a5c105795ab8e445cdbc))
+* status reads the AMS (slots, materials, swatch colours, humidity, the slot feeding the nozzle) and a pause, by its words or its resume control ([#21](https://github.com/alexnodeland/bambu-studio-mcp/issues/21)) ([6ae9456](https://github.com/alexnodeland/bambu-studio-mcp/commit/6ae945674760dc7c2deb98adc52eb396235b96e8))
+
+
+### Bug Fixes
+
+* snapshot presses the camera's play button only at the button it finds by its pixels, inside the picture, clear of the print controls ([#23](https://github.com/alexnodeland/bambu-studio-mcp/issues/23)) ([1781642](https://github.com/alexnodeland/bambu-studio-mcp/commit/1781642768291ddec4d6d2dd8417daaa0420835a))
+* the Send dialog reads the X2D's A3 chip and its notes, send waits out a download, and status reads the camera's capture time ([#20](https://github.com/alexnodeland/bambu-studio-mcp/issues/20)) ([af196c1](https://github.com/alexnodeland/bambu-studio-mcp/commit/af196c17c1a0731578fb4541f11ac372d1372e79))
+
 ## [0.5.0](https://github.com/alexnodeland/bambu-studio-mcp/compare/bambu-studio-mcp-v0.4.1...bambu-studio-mcp-v0.5.0) (2026-12-02)
 
 
