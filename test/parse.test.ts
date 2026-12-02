@@ -4,6 +4,7 @@ import {
   clean,
   deriveState,
   diffDialogs,
+  isPending,
   isReady,
   parseDevice,
   parseHistory,
@@ -23,6 +24,10 @@ describe("clean", () => {
   test("turns look-alike letters from other scripts back into Latin", () => {
     expect(clean("Workshop Х2D")).toBe("Workshop X2D");
     expect(clean("Тextured РЕI")).toBe("Textured PEI");
+  });
+  test("reads a Cyrillic Ze as the 3 it looks like", () => {
+    // The Send dialog's "A3" chip, read on 2026-12-02 as Cyrillic А, Cyrillic Ze and the dropdown's caret.
+    expect(clean("АЗ~")).toBe("A3~");
   });
 });
 
@@ -55,6 +60,46 @@ describe("parseSendDialog", () => {
     });
     expect(d.send).not.toBeNull();
     expect(d.send?.y).toBeGreaterThan(0.9);
+  });
+
+  test("reads a real X2D dialog whose chip text recognition read as Cyrillic, and its orange note", () => {
+    // 2026-12-02: the chip under "Main Nozzle" showed PLA over A3, read as "АЗ~". Before this, filaments came
+    // back empty and a send expecting A3 refused.
+    const d = parseSendDialog(fixture("send-dialog-a3"));
+    expect(d).toMatchObject({
+      job: "gridfinity-tray-6x5-x1",
+      duration: "6h55m",
+      seconds: 24_900,
+      grams: 215.2,
+      printer: "Workshop X2D",
+      plate: "Textured PEI",
+      filaments: [{ nozzle: "main", material: "PLA", slot: "A3" }],
+      notices: [],
+      messages: [
+        "If the filament/nozzle of the main extruder hasn't changed, the last calibration value will be reused. The auxiliary extruder will use the system default value.",
+      ],
+    });
+    expect(unmet(d, { slots: ["A3"], materials: ["PLA"], printer: "Workshop X2D" })).toEqual([]);
+  });
+
+  test("keeps notes apart, and leaves out the link under them and what reads as nothing", () => {
+    const d = parseSendDialog([
+      item("Send print job", 0.1, 0.01),
+      item("Timelapse", 0.02, 0.68),
+      item("Auto On", 0.79, 0.73),
+      item("The first note,", 0.06, 0.78, 0.5, 0.02),
+      item("wrapped.", 0.06, 0.801, 0.2, 0.02),
+      item("•", 0.06, 0.822, 0.01, 0.02),
+      item("Don't show again", 0.06, 0.845),
+      item("A second note, apart.", 0.06, 0.88, 0.4, 0.02),
+      item("Send", 0.88, 0.93),
+    ]);
+    expect(d.messages).toEqual(["The first note, wrapped.", "A second note, apart."]);
+  });
+
+  test("reads no notes without the print options above them", () => {
+    const d = parseSendDialog([item("Send print job", 0.1, 0.01), item("A note", 0.06, 0.8)]);
+    expect(d.messages).toEqual([]);
   });
 
   test("reads a zero that text recognition took for the letter O in the print time", () => {
@@ -131,8 +176,24 @@ describe("deriveState", () => {
     [null, null, "unknown"],
     ["Printing", 42, "printing"],
     [null, 100, "finished"],
+    ["Downloading... (100%)", null, "preparing"],
   ] as const)("%s at %s%% is %s", (stage, percent, state) => {
     expect(deriveState(stage, percent)).toBe(state);
+  });
+});
+
+describe("isPending", () => {
+  test.each([
+    ["Downloading... (100%)", true],
+    ["Downloading...(37%)", true],
+    ["Preparing", true],
+    ["Preparing...", true],
+    ["Preparing AMS", false],
+    ["Homing toolhead", false],
+    ["Printing", false],
+    [null, false],
+  ] as const)("%s: %s", (stage, pending) => {
+    expect(isPending(stage)).toBe(pending);
   });
 });
 
@@ -147,6 +208,7 @@ describe("parseDevice", () => {
       layer: { current: 0, total: 254 },
       remaining: "1h26min",
       finish: "15:47",
+      cameraLive: false,
       cameraCapturedAt: "2026-12-01 14:21:41",
     });
   });
@@ -169,8 +231,96 @@ describe("parseDevice", () => {
       layer: null,
       remaining: null,
       finish: null,
+      cameraLive: null,
       cameraCapturedAt: null,
     });
+  });
+
+  test("reads a real Device tab while the printer downloads the job just sent", () => {
+    // 2026-12-02, seconds after a send: the percentage reads N/A, the stage under it "Downloading...(100%)".
+    expect(parseDevice(fixture("device-downloading"))).toMatchObject({
+      state: "preparing",
+      job: "gridfinity-tray-6x5-x1",
+      stage: "Downloading... (100%)",
+      percent: null,
+      layer: null,
+      remaining: null,
+      finish: null,
+    });
+  });
+
+  test("reads a real Device tab at layer 1, its finish tomorrow, and a camera time whose line lost its start", () => {
+    // The camera's "Non-live image. Captured at 2026-12-02 17:36:22", over the picture, read as "tured at …".
+    // The finish time's "+1" badge, read as an item of its own, says it falls on the next day.
+    expect(parseDevice(fixture("device-printing-a3"))).toEqual({
+      printer: "Workshop X2D",
+      state: "printing",
+      job: "gridfinity-tray-6x5-x1",
+      stage: "Printing",
+      percent: 2,
+      layer: { current: 1, total: 185 },
+      remaining: "6h43min",
+      finish: "00:34 +1",
+      cameraLive: false,
+      cameraCapturedAt: "2026-12-02 17:36:22",
+    });
+  });
+
+  test("reads a real Device tab at layer 0 of 185, with no stage shown", () => {
+    expect(parseDevice(fixture("device-printing-layer0"))).toMatchObject({
+      state: "printing",
+      stage: null,
+      percent: 0,
+      layer: { current: 0, total: 185 },
+      remaining: "6h55min",
+      finish: "00:31 +1",
+    });
+  });
+
+  test("puts back a stage's letter that text recognition misread", () => {
+    // Edited from the real reading: a stage read as "Printind" was seen live, not in a capture we kept.
+    const misread = fixture("device-printing-a3").map((i) =>
+      i.t === "Printing" ? { ...i, t: "Printind" } : i,
+    );
+    expect(parseDevice(misread)).toMatchObject({ state: "printing", stage: "Printing" });
+    const other = fixture("device-printing-a3").map((i) => (i.t === "Printing" ? { ...i, t: "Purging" } : i));
+    expect(parseDevice(other).stage).toBe("Purging");
+  });
+
+  test.each([
+    ["-Omin", "0min"], // a real reading of "-0min", 2026-12-02
+    ["-lmin", "1min"],
+    ["-1h2Omin", "1h20min"],
+    ["– 12min", "12min"],
+  ])("reads the time left %s as %s", (shown, remaining) => {
+    const items = fixture("device-printing-a3").map((i) => (i.t === "-6h43min" ? { ...i, t: shown } : i));
+    expect(parseDevice(items).remaining).toBe(remaining);
+  });
+
+  test("reads the time left and the layer when text recognition read them as one line", () => {
+    // Edited from the real reading: "Layer: 236/254" and "-1min" were seen live, then read as nothing.
+    const merged = fixture("device-printing-a3")
+      .filter((i) => i.t !== "-6h43min")
+      .map((i) => (i.t === "Layer: 1/185" ? { ...i, t: "Layer: 236/254 -1min", w: 0.08 } : i));
+    expect(parseDevice(merged)).toMatchObject({ layer: { current: 236, total: 254 }, remaining: "1min" });
+  });
+
+  test("doesn't take a minus in a job's name for the time left", () => {
+    const items = fixture("device-printing-a3").map((i) => (i.t === "-6h43min" ? { ...i, t: "box - 2" } : i));
+    expect(parseDevice(items).remaining).toBeNull();
+  });
+
+  test("reads the finish time without a badge far from it", () => {
+    const items = fixture("device-printing-a3").map((i) => (i.t === "+1" ? { ...i, x: 0.6 } : i));
+    expect(parseDevice(items).finish).toBe("00:34");
+  });
+
+  test("tells a live camera by its mark", () => {
+    const live = [item("• Live", 0.135, 0.107), item("Printing Progress", 0.13, 0.58)];
+    expect(parseDevice(live).cameraLive).toBe(true);
+    expect(parseDevice([item("Temporarily closed because there is no activity", 0.2, 0.3)]).cameraLive).toBe(
+      false,
+    );
   });
 });
 
@@ -195,6 +345,7 @@ const dialog: SendDialog = {
   plate: "Textured PEI",
   filaments: [{ nozzle: "main", material: "PLA", slot: "A2" }],
   notices: [],
+  messages: [],
   send: null,
 };
 

@@ -117,6 +117,7 @@ Have a sliced project or a `.3mf` ready, say `~/prints/plate.3mf`, a clear bed, 
        "plate": "Textured PEI",
        "filaments": [{ "nozzle": "main", "material": "PLA", "slot": "A2" }],
        "notices": [],
+       "messages": [],
        "send": { "x": 0.81, "y": 0.92, "w": 0.04, "h": 0.02 }
      },
      "image": "…/bambu-studio-mcp/5b1e0c9a-….png"

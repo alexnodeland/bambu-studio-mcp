@@ -2,7 +2,16 @@ import { join } from "node:path";
 import { askToSend } from "./confirm.js";
 import { BsmError } from "./errors.js";
 import { Osa, type OsaLike } from "./osa.js";
-import { clean, diffDialogs, parseDevice, parseHistory, parseSendDialog, unmet } from "./parse.js";
+import {
+  clean,
+  diffDialogs,
+  isPending,
+  oneLetterApart,
+  parseDevice,
+  parseHistory,
+  parseSendDialog,
+  unmet,
+} from "./parse.js";
 import { findProjects, type ProjectMatches, type ProjectQuery } from "./projects.js";
 import { defaultStateDir, nodeRunner, type Runner } from "./runner.js";
 import { isGreen, Screen, type ScreenLike } from "./screen.js";
@@ -36,6 +45,8 @@ const TOP_STRIP = 80;
 const HOME_MENU = "homepage";
 const HOME_TIMEOUT_MS = 10_000;
 const HISTORY_TIMEOUT_MS = 20_000;
+/** How long `send` waits after its click, in seconds: for the dialog to close, then for the job to start. */
+const SEND_WAIT_S = 90;
 
 /**
  * The Home tab's menu and its content, when the Home tab shows: the menu is the leftmost page titled "homepage",
@@ -96,15 +107,30 @@ export interface Shot {
   image: string;
 }
 
+/** What the camera's picture is: live video, or a still of some age. */
+export interface CameraView {
+  /** True for live video; false for an older still, or a closed view; null when the view shows neither mark. */
+  live: boolean | null;
+  /** When the still was taken, as Bambu Studio shows it, in its local time. */
+  capturedAt: string | null;
+  /** How old the still is, by this Mac's clock, in seconds; null without a time. */
+  ageSeconds: number | null;
+  /** The same in words, such as "Not live: a still the camera took at 2026-12-02 17:36:22, 1 h 2 min ago. …" */
+  note: string;
+}
+
 export interface StatusResult {
   pid: number;
   status: DeviceStatus;
+  camera: CameraView;
   image: string;
 }
 
 export interface SnapshotResult {
   pid: number;
+  /** When the still was taken; the same as `camera.capturedAt`. */
   capturedAt: string | null;
+  camera: CameraView;
   image: string;
 }
 
@@ -184,11 +210,13 @@ interface StoredPreview {
 }
 
 function busyError(status: DeviceStatus): BsmError {
-  // A known busy state is only ever read with its percentage (see parseDevice), so it is always there.
+  // A known busy state is read from its percentage or from its stage (see parseDevice), so one is there: the
+  // stage alone while the printer downloads a job.
+  const progress = status.percent === null ? status.stage : `${status.percent} %`;
   const what =
     status.state === "unknown"
       ? "can't confirm the printer is free: its Device tab shows no state"
-      : `the printer is ${status.state} (${status.job ?? "a job"}, ${status.percent} %)`;
+      : `the printer is ${status.state} (${status.job ?? "a job"}, ${progress})`;
   return new BsmError(
     "PRINTER_BUSY",
     what,
@@ -249,16 +277,36 @@ function sameJob(device: string | null, dialog: string | null): boolean {
   return pairs.some(([n, d]) => n === d || oneLetterApart(n as string, d as string));
 }
 
-/** Two strings one letter apart (a letter changed, added or dropped), where that letter isn't a digit. */
-function oneLetterApart(a: string, b: string): boolean {
-  if (Math.abs(a.length - b.length) > 1 || a === b) return false;
-  let i = 0;
-  while (i < Math.min(a.length, b.length) && a[i] === b[i]) i++;
-  const tail = (s: string, n: number) => s.slice(i + n);
-  const changed = [a[i], b[i]].filter((c): c is string => c !== undefined);
-  if (changed.some((c) => /\d/.test(c))) return false;
-  if (a.length === b.length) return tail(a, 1) === tail(b, 1);
-  return a.length > b.length ? tail(a, 1) === tail(b, 0) : tail(a, 0) === tail(b, 1);
+/** A duration in words: "45 s", "12 min", "1 h 2 min", "3 d 4 h". */
+function ago(seconds: number): string {
+  const minutes = Math.round(seconds / 60);
+  if (seconds < 90) return `${seconds} s`;
+  if (minutes < 60) return `${minutes} min`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 48) return `${hours} h ${minutes % 60} min`;
+  return `${Math.floor(hours / 24)} d ${hours % 24} h`;
+}
+
+/**
+ * What the camera's picture is, said plainly. Bambu Studio stops its live view after a while and shows a still
+ * instead, which can be hours old: on 2026-12-02 a status during a print showed the bed as it was before it.
+ */
+export function cameraView(status: DeviceStatus, now: number): CameraView {
+  const capturedAt = status.cameraCapturedAt;
+  // parseDevice reads it only as "YYYY-MM-DD HH:MM", with or without ":SS"; it is the app's local time.
+  const [y = 0, mo = 1, d = 0, h = 0, mi = 0, s = 0] = (capturedAt ?? "").split(/\D/).map(Number);
+  const taken = capturedAt === null ? null : new Date(y, mo - 1, d, h, mi, s).getTime();
+  // A time ahead of this Mac's clock by more than a minute isn't one to count from.
+  const age = taken === null || taken - now > 60_000 ? null : Math.max(0, Math.round((now - taken) / 1000));
+  const note =
+    status.cameraLive === true
+      ? "Live video from the printer's camera."
+      : capturedAt !== null
+        ? `Not live: a still the camera took at ${capturedAt}${age === null ? "" : `, ${ago(age)} ago`}. The bed may look different now.`
+        : status.cameraLive === false
+          ? "Not live: Bambu Studio shows an older still, or its live view is closed. The bed may look different now."
+          : "The camera view shows neither its Live mark nor a capture time: the picture may not be live.";
+  return { live: status.cameraLive, capturedAt, ageSeconds: age, note };
 }
 
 function centre(rect: Rect, box: Box): { x: number; y: number } {
@@ -670,7 +718,8 @@ export class Studio implements StudioLike {
   async status(target: Target = {}): Promise<StatusResult> {
     const at = await this.locate(target);
     const view = await this.deviceView(at);
-    return { pid: at.pid, status: parseDevice(view.items), image: view.path };
+    const status = parseDevice(view.items);
+    return { pid: at.pid, status, camera: cameraView(status, this.runner.now()), image: view.path };
   }
 
   /** The camera view's box on the Device tab: between its label, the Control panel and the progress panel. */
@@ -712,9 +761,13 @@ export class Studio implements StudioLike {
       view = await this.deviceView(at);
       box = this.cameraBox(view.items);
     }
+    // The click above stays on Bambu Studio's own words. A capture time read without them ("tured at …") is
+    // reported as a still, never pressed for.
+    const camera = cameraView(parseDevice(view.items), this.runner.now());
     return {
       pid: at.pid,
-      capturedAt: parseDevice(view.items).cameraCapturedAt,
+      capturedAt: camera.capturedAt,
+      camera,
       image: await this.screen.crop(view.path, box),
     };
   }
@@ -861,18 +914,34 @@ export class Studio implements StudioLike {
     await this.runner.remove(this.statePath(request.token));
     const point = centre(stored.rect, dialog.send);
     const r = stored.rect;
+    const deadline = this.runner.now() + SEND_WAIT_S * 1000;
     await this.osa.call("click", [pid, SEND_DIALOG, r.x, r.y, r.w, r.h, point.x, point.y]);
 
-    const closed = await this.osa.call<{ done: boolean }>("wait-window", [pid, SEND_DIALOG, "vanish", 90]);
+    const closed = await this.osa.call<{ done: boolean }>("wait-window", [
+      pid,
+      SEND_DIALOG,
+      "vanish",
+      SEND_WAIT_S,
+    ]);
     if (!closed.done) {
       const after = await this.shot(pid, SEND_DIALOG, stored.rect);
       const notices = (await this.screen.ocr(after)).map((i) => clean(i.t)).filter((t) => t !== "");
       return { result: "not-sent", job: dialog.job, notices, status: null, image: after };
     }
     await this.runner.sleep(3_000);
-    const { status, image: shot } = await this.status({ pid });
+    let read = await this.status({ pid });
+    // The printer fetches the job first: the Device tab shows it "Downloading...(100%)", then running (2026-12-02).
+    // Until it moves on, look again, within the same 90 seconds from the click.
+    const mine = (s: DeviceStatus) => sameJob(s.job, dialog.job);
+    while (mine(read.status) && isPending(read.status.stage) && this.runner.now() < deadline) {
+      await this.runner.sleep(this.opts.pollMs);
+      read = await this.status({ pid });
+    }
+    const { status, image: shot } = read;
     const started =
-      sameJob(status.job, dialog.job) && (status.state === "printing" || status.state === "preparing");
+      mine(status) &&
+      !isPending(status.stage) &&
+      (status.state === "printing" || status.state === "preparing");
     return { result: started ? "started" : "unconfirmed", job: dialog.job, notices: [], status, image: shot };
   }
 

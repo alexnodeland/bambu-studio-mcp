@@ -22,8 +22,11 @@ const status: DeviceStatus = {
   layer: null,
   remaining: null,
   finish: null,
+  cameraLive: null,
   cameraCapturedAt: null,
 };
+
+const camera = { live: null, capturedAt: null, ageSeconds: null, note: "" };
 
 /** A Studio that records what it was asked and answers fixed values, or throws `failWith` for any method. */
 export class FakeStudio implements StudioLike {
@@ -64,12 +67,12 @@ export class FakeStudio implements StudioLike {
 
   async status(target?: Target): Promise<StatusResult> {
     this.note("status", target);
-    return { pid: 11, status, image: "/shot/status.png" };
+    return { pid: 11, status, camera, image: "/shot/status.png" };
   }
 
   async snapshot(target?: Target) {
     this.note("snapshot", target);
-    return { pid: 11, capturedAt: null, image: "/shot/camera.png" };
+    return { pid: 11, capturedAt: null, camera, image: "/shot/camera.png" };
   }
 
   async preview(target?: Target): Promise<Preview> {
@@ -88,6 +91,7 @@ export class FakeStudio implements StudioLike {
         plate: null,
         filaments: [],
         notices: [],
+        messages: [],
         send: null,
       },
     };

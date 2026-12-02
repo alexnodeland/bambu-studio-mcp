@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
-import { Studio, type StudioOptions, TESTED } from "../src/studio.js";
-import type { Instance, OcrItem, WebArea, WebItem } from "../src/types.js";
+import { cameraView, Studio, type StudioOptions, TESTED } from "../src/studio.js";
+import type { DeviceStatus, Instance, OcrItem, WebArea, WebItem } from "../src/types.js";
 import {
   DIALOG,
   FakeOsa,
@@ -210,6 +210,20 @@ describe("status", () => {
     expect(osa.named("click")).toEqual([]);
   });
 
+  test("says plainly when the camera shows an old still, and how old", async () => {
+    // The real Device tab during a print on 2026-12-02: its camera showed a still taken before the print.
+    const runner = new FakeRunner();
+    runner.clock = new Date(2026, 11, 2, 18, 38, 24).getTime();
+    const { studio, screen } = setup({ runner });
+    screen.ocrQueue.push(fixture("device-printing-a3"));
+    expect((await studio.status()).camera).toEqual({
+      live: false,
+      capturedAt: "2026-12-02 17:36:22",
+      ageSeconds: 3722,
+      note: "Not live: a still the camera took at 2026-12-02 17:36:22, 1 h 2 min ago. The bed may look different now.",
+    });
+  });
+
   test("clicks the Device tab's label when it isn't", async () => {
     const { studio, screen, osa, runner } = setup({ osa: { click: { clicked: true } } });
     screen.ocrQueue.push([item("Prepare", 0.04, 0.03)], strip(), fixture("device-printing"));
@@ -301,9 +315,20 @@ describe("status", () => {
 describe("snapshot", () => {
   test("presses play on an old still, waits for the stream, and crops the camera view", async () => {
     const { studio, screen, osa, runner } = setup({ osa: { click: { clicked: true } } });
+    runner.clock = new Date(2026, 11, 1, 14, 22, 26).getTime();
     screen.ocrQueue.push(fixture("device-printing"), fixture("device-printing"));
     const r = await studio.snapshot();
-    expect(r).toEqual({ pid: 11, capturedAt: "2026-12-01 14:21:41", image: "/crop/1.png" });
+    expect(r).toEqual({
+      pid: 11,
+      capturedAt: "2026-12-01 14:21:41",
+      camera: {
+        live: false,
+        capturedAt: "2026-12-01 14:21:41",
+        ageSeconds: 51, // the clock moved six seconds while it waited
+        note: "Not live: a still the camera took at 2026-12-01 14:21:41, 51 s ago. The bed may look different now.",
+      },
+      image: "/crop/1.png",
+    });
     const [click] = osa.named("click");
     expect(click?.slice(0, 2)).toEqual([11, "plate"]);
     expect(runner.slept).toContain(6_000);
@@ -311,6 +336,17 @@ describe("snapshot", () => {
     expect(box?.x).toBeCloseTo(0.134, 2);
     expect(box?.w).toBeGreaterThan(0.5);
     expect(box?.h).toBeGreaterThan(0.4);
+  });
+
+  test("reports a still whose words text recognition lost without pressing anything", async () => {
+    // The real Device tab of 2026-12-02 read "tured at 2026-12-02 17:36:22", not "Non-live image": the time is
+    // read, and the image reported as a still, but the play button is only ever pressed on Bambu Studio's words.
+    const { studio, screen, osa } = setup();
+    screen.ocrQueue.push(fixture("device-printing-a3"));
+    const r = await studio.snapshot();
+    expect(osa.named("click")).toEqual([]);
+    expect(r.capturedAt).toBe("2026-12-02 17:36:22");
+    expect(r.camera.live).toBe(false);
   });
 
   test("presses play when the live view closed itself", async () => {
@@ -404,6 +440,16 @@ describe("preview", () => {
     });
     expect(osa.named("click")).toEqual([]);
     expect(osa.named("wait-window")).toEqual([]);
+  });
+
+  test("refuses while the printer downloads a job, which shows no percentage", async () => {
+    const { studio, osa, screen } = setup({ osa: sendOsa });
+    screen.ocrQueue.push(fixture("device-downloading"));
+    await expect(studio.preview()).rejects.toMatchObject({
+      code: "PRINTER_BUSY",
+      message: "the printer is preparing (gridfinity-tray-6x5-x1, Downloading... (100%))",
+    });
+    expect(osa.named("click")).toEqual([]);
   });
 
   test("refuses a paused print too, even when its job's name didn't read", async () => {
@@ -842,6 +888,67 @@ describe("send", () => {
     expect((await studio.send({ token: preview.token })).result).toBe(result);
   });
 
+  test("sends to the slot the X2D's chip shows, A3, read through its Cyrillic look-alikes", async () => {
+    const runner = new FakeRunner({ osascript: "button returned:Send, gave up:false" });
+    const { studio, screen, preview } = await previewed({ runner }, fixture("send-dialog-a3"));
+    expect(preview.dialog.filaments).toEqual([{ nozzle: "main", material: "PLA", slot: "A3" }]);
+    screen.ocrQueue.push(fixture("send-dialog-a3"), fixture("device-printing-a3"));
+    screen.colourQueue.push(GREEN);
+    const r = await studio.send({
+      token: preview.token,
+      expect: {
+        job: "gridfinity-tray-6x5-x1",
+        printer: "Workshop X2D",
+        plate: "Textured PEI",
+        duration: "6h55m",
+        grams: 215.2,
+        slots: ["A3"],
+        materials: ["PLA"],
+      },
+    });
+    expect(r).toMatchObject({ result: "started", status: { state: "printing", layer: { current: 1 } } });
+  });
+
+  test("waits while the printer downloads the job, and says started once it runs", async () => {
+    // 2026-12-02: the Device tab showed the job "Downloading...(100%)" after the click, and printing seconds later.
+    const runner = new FakeRunner({ osascript: "button returned:Send, gave up:false" });
+    const { studio, screen, preview } = await previewed({ runner }, fixture("send-dialog-a3"));
+    screen.ocrQueue.push(
+      fixture("send-dialog-a3"),
+      fixture("device-downloading"),
+      fixture("device-downloading"),
+      fixture("device-printing-a3"),
+    );
+    screen.colourQueue.push(GREEN);
+    const slept = runner.slept.length;
+    expect(await studio.send({ token: preview.token })).toMatchObject({
+      result: "started",
+      status: { stage: "Printing" },
+    });
+    expect(runner.slept.slice(slept)).toEqual([3_000, 1_000, 1_000]);
+  });
+
+  test("gives up waiting on a download 90 seconds after the click: unconfirmed", async () => {
+    const runner = new FakeRunner({ osascript: "button returned:Send, gave up:false" });
+    const t = await previewed({ runner, options: { pollMs: 30_000 } }, fixture("send-dialog-a3"));
+    const downloading = fixture("device-downloading");
+    t.screen.ocrQueue.push(fixture("send-dialog-a3"), downloading, downloading, downloading, downloading);
+    t.screen.colourQueue.push(GREEN);
+    expect(await t.studio.send({ token: t.preview.token })).toMatchObject({
+      result: "unconfirmed",
+      status: { stage: "Downloading... (100%)" },
+    });
+    expect(t.screen.ocrQueue).toEqual([]);
+  });
+
+  test("doesn't wait on another job's download", async () => {
+    const runner = new FakeRunner({ osascript: "button returned:Send, gave up:false" });
+    const { studio, screen, preview } = await previewed({ runner });
+    screen.ocrQueue.push(fixture("send-dialog"), fixture("device-downloading"));
+    screen.colourQueue.push(GREEN);
+    expect((await studio.send({ token: preview.token })).result).toBe("unconfirmed");
+  });
+
   test("counts the job as started when the dialog's name was read with its edit pencil as a word more", async () => {
     // Read so on 2026-12-02: "gridfinity-bin-3x1x3u-mag-fit0.10-x2 2", the pencil after the name taken for a 2.
     const pencil = fixture("send-dialog").map((i) =>
@@ -937,5 +1044,61 @@ describe("Studio.create", () => {
     const studio = Studio.create({}, new FakeRunner());
     expect(studio).toBeInstanceOf(Studio);
     expect(await studio.base64("/x.png")).toBe("aGk=");
+  });
+});
+
+describe("cameraView", () => {
+  const status = (over: Partial<DeviceStatus>): DeviceStatus => ({
+    printer: null,
+    state: "printing",
+    job: null,
+    stage: null,
+    percent: null,
+    layer: null,
+    remaining: null,
+    finish: null,
+    cameraLive: null,
+    cameraCapturedAt: null,
+    ...over,
+  });
+  const at = (h: number, m: number, s = 0, d = 2) => new Date(2026, 11, d, h, m, s).getTime();
+
+  test("says live video is live", () => {
+    expect(cameraView(status({ cameraLive: true }), at(12, 0))).toEqual({
+      live: true,
+      capturedAt: null,
+      ageSeconds: null,
+      note: "Live video from the printer's camera.",
+    });
+  });
+
+  test.each([
+    [at(12, 0, 45), 45, "45 s"],
+    [at(12, 12), 720, "12 min"],
+    [at(13, 2), 3720, "1 h 2 min"],
+    [at(16, 0, 0, 5), 273_600, "3 d 4 h"],
+  ])("gives a still's age in words", (now, age, words) => {
+    const v = cameraView(status({ cameraLive: false, cameraCapturedAt: "2026-12-02 12:00" }), now);
+    expect(v.ageSeconds).toBe(age);
+    expect(v.note).toContain(`, ${words} ago.`);
+  });
+
+  test("gives no age to a still timed ahead of this Mac's clock, and counts a small lead as now", () => {
+    const still = status({ cameraLive: false, cameraCapturedAt: "2026-12-02 12:00:00" });
+    expect(cameraView(still, at(11, 0))).toMatchObject({
+      ageSeconds: null,
+      note: "Not live: a still the camera took at 2026-12-02 12:00:00. The bed may look different now.",
+    });
+    expect(cameraView(still, at(11, 59, 30)).ageSeconds).toBe(0);
+  });
+
+  test("says a still or a closed view without a time is not live, and an unmarked view may not be", () => {
+    expect(cameraView(status({ cameraLive: false }), at(12, 0)).note).toBe(
+      "Not live: Bambu Studio shows an older still, or its live view is closed. The bed may look different now.",
+    );
+    expect(cameraView(status({}), at(12, 0))).toMatchObject({
+      live: null,
+      note: "The camera view shows neither its Live mark nor a capture time: the picture may not be live.",
+    });
   });
 });
