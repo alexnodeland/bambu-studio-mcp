@@ -63,6 +63,44 @@ describe("Screen", () => {
     ]);
   });
 
+  test("starts a crop at the image's corner one pixel in, since sips centres the offset 0 0", async () => {
+    const sips = (_c: string, a: readonly string[]) =>
+      a[0] === "-g" ? "pixelWidth: 1000\npixelHeight: 500" : "";
+    const corner = new FakeRunner({ sips });
+    await new Screen(corner, new FakeOsa()).crop("/a.png", { x: 0, y: 0, w: 0.6, h: 1 });
+    expect(corner.calls[1]?.args.slice(0, 6)).toEqual(["-c", "500", "600", "--cropOffset", "0", "1"]);
+    const edge = new FakeRunner({ sips });
+    await new Screen(edge, new FakeOsa()).crop("/a.png", { x: 0, y: 0.2, w: 0.6, h: 0.5 });
+    expect(edge.calls[1]?.args.slice(3, 6)).toEqual(["--cropOffset", "100", "0"]);
+  });
+
+  test("reads an image that finds no text again in two overlapping halves, and puts them together", async () => {
+    const r = new FakeRunner({
+      sips: (_c, a) => (a[0] === "-g" ? "pixelWidth: 1000\npixelHeight: 500" : ""),
+    });
+    const reads: Record<string, Array<{ t: string; x: number; y: number; w: number; h: number }>> = {
+      "/a.png": [],
+      // The left half (0 to 0.6): "Status" is on the left; "Control" there spans 0.48 to 0.54 of the image,
+      // centred past the middle, so the right half keeps it instead.
+      "/tmp/bsm/t1.png": [
+        { t: "Status", x: 0.1, y: 0.2, w: 0.1, h: 0.05 },
+        { t: "Control", x: 0.8, y: 0.1, w: 0.1, h: 0.05 },
+      ],
+      // The right half (0.4 to 1): "Control" again, and "Print Options" at the far right.
+      "/tmp/bsm/t2.png": [
+        { t: "Control", x: 0.4, y: 0.1, w: 0.1, h: 0.05 },
+        { t: "Print Options", x: 0.8, y: 0.1, w: 0.1, h: 0.05 },
+      ],
+    };
+    const osa = new FakeOsa({ ocr: (args: readonly (string | number)[]) => reads[String(args[0])] });
+    const items = await new Screen(r, osa).ocr("/a.png");
+    expect(items.map((i) => i.t)).toEqual(["Status", "Control", "Print Options"]);
+    expect(items[0]?.x).toBeCloseTo(0.06);
+    expect(items[1]?.x).toBeCloseTo(0.64);
+    expect(items[1]?.w).toBeCloseTo(0.06);
+    expect(items[2]?.x).toBeCloseTo(0.88);
+  });
+
   test("never crops to nothing, and refuses an image it can't measure", async () => {
     const tiny = new FakeRunner({
       sips: (_c, a) => (a[0] === "-g" ? "pixelWidth: 10\npixelHeight: 10" : ""),
