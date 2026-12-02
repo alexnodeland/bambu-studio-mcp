@@ -56,6 +56,30 @@ describe("parseSendDialog", () => {
     expect(d.send?.y).toBeGreaterThan(0.9);
   });
 
+  test("reads a zero that text recognition took for the letter O in the print time", () => {
+    const d = parseSendDialog([
+      item("Send print job", 0.1, 0.01),
+      item("gridfinity-bin-1x1x3u-mag-x1", 0.32, 0.097),
+      item("25mOs", 0.35, 0.135), // the real 2026-12-02 reading of "25m0s"
+      item("10.49 g", 0.49, 0.135),
+    ]);
+    expect(d).toMatchObject({
+      job: "gridfinity-bin-1x1x3u-mag-x1",
+      duration: "25m0s",
+      seconds: 1500,
+      grams: 10.49,
+    });
+  });
+
+  test("does not take a word with no digit for a print time", () => {
+    const d = parseSendDialog([
+      item("Send print job", 0.1, 0.01),
+      item("Os", 0.35, 0.1),
+      item("job", 0.35, 0.12),
+    ]);
+    expect(d).toMatchObject({ job: "Os", duration: null, seconds: null });
+  });
+
   test("refuses anything that isn't that dialog", () => {
     expect(() => parseSendDialog([item("Prepare", 0.1, 0.1)])).toThrow(BsmError);
   });
