@@ -100,6 +100,44 @@ describe("open", () => {
     expect(runner.calls[0]?.args).toEqual(["-a", "/Applications/BambuStudio.app", "/p/my-plate.3mf"]);
   });
 
+  test("uses an instance that already shows the project, when it opened the file as it is now", async () => {
+    const runner = new FakeRunner({ stat: "900\n", ps: "   00:10\n" }); // the clock is at 1000 s
+    runner.existing.add("/p/plate.3mf");
+    const { studio, osa } = setup({ runner });
+    expect(await studio.open("/p/plate.3mf")).toMatchObject({
+      pid: 11,
+      reused: true,
+      window: { name: "plate" },
+    });
+    expect(runner.calls.map((c) => [c.cmd, ...c.args])).toEqual([
+      ["stat", "-f", "%m", "/p/plate.3mf"],
+      ["ps", "-o", "etime=", "-p", "11"],
+    ]);
+    expect(osa.named("close-window")).toEqual([]);
+  });
+
+  test.each([
+    ["the file changed after the instance started", "995", "00:10"],
+    ["the instance is older than a day's clock", "900", "1-02:03:04"],
+    ["its age doesn't read", "900", "?"],
+  ])("closes an instance showing the project and opens the file again when %s", async (_, stat, ps) => {
+    let calls = 0;
+    const runner = new FakeRunner({ stat, ps, open: "" });
+    runner.existing.add("/p/plate.3mf");
+    const { studio, osa } = setup({
+      runner,
+      osa: { "close-window": { closed: true } },
+      instances: () => {
+        calls += 1;
+        if (calls <= 3) return [instance(11, PROJECT)];
+        return calls === 4 ? [] : [instance(21, PROJECT)];
+      },
+    });
+    expect(await studio.open("/p/plate.3mf")).toMatchObject({ pid: 21, reused: false });
+    expect(osa.named("close-window")).toEqual([[11, "plate"]]);
+    expect(runner.calls.map((c) => c.cmd)).toEqual(["stat", "ps", "open"]);
+  });
+
   test("gives up when no window appears", async () => {
     const runner = new FakeRunner({ open: "" });
     runner.existing.add("/p/x.3mf");
@@ -181,6 +219,21 @@ describe("status", () => {
     expect(args?.[6]).toBeCloseTo(PROJECT.x + 0.2 * PROJECT.w);
     expect(args?.[7]).toBeCloseTo(PROJECT.y + 0.5 * 80);
     expect(runner.slept).toContain(1_500);
+  });
+
+  test("finds the Device tab inside tabs that text recognition read as one item", async () => {
+    const { studio, screen, osa } = setup({ osa: { click: { clicked: true } } });
+    // Read from a real strip on 2026-12-02; the Device label itself sat at 0.185 to 0.229 of the width.
+    const merged = item("• Preview Pà Device E Profect Calibratio", 0.108, 0.36, 0.27, 0.2);
+    screen.ocrQueue.push(
+      [item("Prepare", 0.04, 0.03)],
+      [item("• Prepare", 0.04, 0.4), merged],
+      fixture("device-printing"),
+    );
+    expect((await studio.status()).status.state).toBe("preparing");
+    const x = ((osa.named("click")[0]?.[6] as number) - PROJECT.x) / PROJECT.w;
+    expect(x).toBeGreaterThan(0.185);
+    expect(x).toBeLessThan(0.229);
   });
 
   test("needs to find that tab", async () => {
@@ -379,6 +432,56 @@ describe("preview", () => {
     screen.ocrQueue.push(fixture("device-canceled"), strip(printButton));
     screen.colourQueue.push(GREEN);
     await expect(studio.preview()).rejects.toMatchObject({ code: "TIMEOUT" });
+  });
+});
+
+describe("close", () => {
+  test("presses the window's close button and waits until its instance ends", async () => {
+    let calls = 0;
+    const { studio, osa } = setup({
+      osa: { "close-window": { closed: true } },
+      instances: () => (++calls <= 2 ? [instance(11, PROJECT)] : []),
+    });
+    expect(await studio.close({ pid: 11 })).toEqual({ pid: 11, window: "plate", closed: true });
+    expect(osa.named("close-window")).toEqual([[11, "plate"]]);
+  });
+
+  test("counts an instance left with no window as closed", async () => {
+    let calls = 0;
+    const { studio } = setup({
+      osa: { "close-window": { closed: true } },
+      instances: () => (++calls <= 2 ? [instance(11, PROJECT)] : [instance(11)]),
+    });
+    expect(await studio.close()).toMatchObject({ closed: true });
+  });
+
+  test("refuses while another window of it is open, before pressing anything", async () => {
+    const { studio, osa } = setup({ instances: [instance(11, PROJECT, DIALOG)] });
+    await expect(studio.close({ pid: 11 })).rejects.toMatchObject({
+      code: "WINDOWS",
+      hint: "Close the dialog (cancel closes the send dialog), then close again.",
+    });
+    expect(osa.calls.map((c) => c.name)).toEqual(["instances", "instances"]);
+  });
+
+  test("stops at a question on the way out and answers nothing", async () => {
+    let calls = 0;
+    const save = { name: "Save project?", x: 0, y: 0, w: 400, h: 200 };
+    const { studio, osa } = setup({
+      osa: { "close-window": { closed: true } },
+      instances: () => (++calls <= 2 ? [instance(11, PROJECT)] : [instance(11, PROJECT, save)]),
+    });
+    await expect(studio.close()).rejects.toMatchObject({
+      code: "DIALOG",
+      message: 'Bambu Studio asks something before closing "plate": ["Save project?"]',
+    });
+    expect(osa.named("close-window")).toEqual([[11, "plate"]]);
+    expect(osa.named("click")).toEqual([]);
+  });
+
+  test("gives up when the window stays", async () => {
+    const { studio } = setup({ osa: { "close-window": { closed: true } } });
+    await expect(studio.close({}, 1_500)).rejects.toMatchObject({ code: "TIMEOUT" });
   });
 });
 
@@ -583,7 +686,7 @@ describe("doctor", () => {
     });
     expect((await studio.doctor()).warnings).toEqual([
       "Bambu Studio 02.10.00.00 is untested (tested: 02.09.02.62).",
-      "Several instances are open: pass pid or project to each command.",
+      "Several instances are open: pass pid or project to each command, and close the projects you're done with (close).",
     ]);
   });
 });

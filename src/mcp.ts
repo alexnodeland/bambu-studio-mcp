@@ -78,7 +78,7 @@ export function createServer(studio: StudioLike, options: ServerOptions = { conf
     {
       title: "Open a project",
       description:
-        "Open a .3mf in Bambu Studio and wait for its window. Bambu Studio opens each project in its own instance.",
+        "Open a .3mf in Bambu Studio and wait for its window. Bambu Studio opens each project in its own instance. One that already shows the project is used again (reused: true) when it opened the file as it is now; one older than the file is closed first and the file opened again. Close projects you're done with (bambu_close).",
       inputSchema: { file: z.string().describe("Absolute path to a .3mf.") },
     },
     ({ file }) => answer(studio, () => studio.open(file)),
@@ -174,6 +174,18 @@ export function createServer(studio: StudioLike, options: ServerOptions = { conf
       inputSchema: target,
     },
     (args) => answer(studio, () => studio.cancel(args)),
+  );
+
+  server.registerTool(
+    "bambu_close",
+    {
+      title: "Close a project",
+      description:
+        "Close a project's Bambu Studio window, which ends that instance. Nothing on the printer changes, and a running print goes on. Refuses while another window of it is open, such as the Send print job dialog (bambu_cancel closes that). If Bambu Studio asks something on the way out, such as whether to save, it stops with DIALOG: that question is the person's.",
+      inputSchema: target,
+      annotations: { readOnlyHint: false, destructiveHint: false },
+    },
+    (args) => answer(studio, () => studio.close(args)),
   );
 
   return server;

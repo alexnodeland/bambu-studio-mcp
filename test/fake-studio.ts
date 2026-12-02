@@ -1,4 +1,12 @@
-import type { Located, Preview, SendRequest, SendResult, StatusResult, StudioLike } from "../src/studio.js";
+import type {
+  Closed,
+  Opened,
+  Preview,
+  SendRequest,
+  SendResult,
+  StatusResult,
+  StudioLike,
+} from "../src/studio.js";
 import { TESTED } from "../src/studio.js";
 import type { DeviceStatus, Instance, Target } from "../src/types.js";
 
@@ -41,9 +49,9 @@ export class FakeStudio implements StudioLike {
     return [{ pid: 11, frontmost: false, windows: [{ name: "plate", x: 0, y: 0, w: 10, h: 10 }] }];
   }
 
-  async open(file: string): Promise<Located> {
+  async open(file: string): Promise<Opened> {
     this.note("open", file);
-    return { pid: 11, window: { name: "plate", x: 0, y: 0, w: 10, h: 10 } };
+    return { pid: 11, window: { name: "plate", x: 0, y: 0, w: 10, h: 10 }, reused: false };
   }
 
   async slice(target?: Target) {
@@ -90,6 +98,11 @@ export class FakeStudio implements StudioLike {
   async cancel(target?: Target) {
     this.note("cancel", target);
     return { closed: true };
+  }
+
+  async close(target?: Target): Promise<Closed> {
+    this.note("close", target);
+    return { pid: 11, window: "plate", closed: true };
   }
 
   async base64(path: string): Promise<string> {
