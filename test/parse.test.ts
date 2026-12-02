@@ -1,19 +1,27 @@
 import { describe, expect, test } from "vitest";
 import { BsmError } from "../src/errors.js";
+import type { Point } from "../src/parse.js";
 import {
   amsBox,
   amsSpots,
+  buttonBoxes,
+  buttonCentre,
   clean,
   controlStrip,
   controlsShown,
+  crossBoxes,
   deriveState,
   diffDialogs,
   isPending,
+  isPlayButton,
   isReady,
   nearSlots,
+  type PlayArea,
   parseDevice,
   parseHistory,
   parseSendDialog,
+  playArea,
+  playRefusal,
   readAms,
   slotMismatch,
   toSeconds,
@@ -21,7 +29,7 @@ import {
 } from "../src/parse.js";
 import type { Rgb } from "../src/screen.js";
 import type { Box, OcrItem, SendDialog, WebItem } from "../src/types.js";
-import { AMS_COLOURS, CAPTURE, fixture, item, STRIP } from "./helpers.js";
+import { AMS_COLOURS, CAMERA_BUTTON, CAPTURE, fixture, item, STRIP } from "./helpers.js";
 
 describe("clean", () => {
   test("drops leading icons and bullets", () => {
@@ -765,5 +773,98 @@ describe("nearSlots", () => {
   test("are the same material's slots close in colour", () => {
     expect(nearSlots(slots, slots[2] as (typeof slots)[number]).map((s) => s.slot)).toEqual(["A2"]);
     expect(nearSlots(slots, slots[0] as (typeof slots)[number])).toEqual([]);
+  });
+});
+
+describe("the camera's play button guard", () => {
+  const area = playArea(fixture("device-printing"), CAPTURE) as PlayArea;
+
+  test("finds the camera picture and the zones to keep out of from the Device tab's labels", () => {
+    // The picture spans 0.124 to 0.666 across and 0.088 to 0.530 down in the real captures; its button sits at
+    // its middle, about (0.395, 0.309).
+    expect(area.centre.x).toBeCloseTo(0.395, 2);
+    expect(area.centre.y).toBeCloseTo(0.309, 2);
+    expect(area.panel.x).toBeCloseTo(0.124, 3);
+    expect(area.panel.x + area.panel.w).toBeCloseTo(0.666, 2);
+    // From 80 points above the Printing Progress header down, and 40 points around the print controls.
+    expect(area.noGo[0]).toMatchObject({ x: 0, w: 1 });
+    expect(area.noGo[0]?.y).toBeCloseTo(0.5777 - 80 / CAPTURE.h, 4);
+    expect(area.noGo).toHaveLength(2);
+  });
+
+  test("names what is missing instead: the panel's edges, or the Printing Progress header", () => {
+    const items = fixture("device-printing");
+    expect(
+      playArea(
+        items.filter((i) => i.t !== "Control"),
+        CAPTURE,
+      ),
+    ).toContain("Camera and Control labels");
+    expect(
+      playArea(
+        items.filter((i) => i.t !== "Camera"),
+        CAPTURE,
+      ),
+    ).toContain("Camera and Control labels");
+    expect(
+      playArea(
+        items.filter((i) => i.t !== "Printing Progress"),
+        CAPTURE,
+      ),
+    ).toContain("Printing Progress");
+    // Without the progress panel's lines, the controls can't be placed: the zone under the header still holds.
+    const bare = items.filter((i) => i.y < 0.58 || i.x > 0.6);
+    expect((playArea(bare, CAPTURE) as PlayArea).noGo).toHaveLength(1);
+  });
+
+  test("finds the real button by a cross through the picture, and knows it by its rings", () => {
+    expect(crossBoxes(area.centre, CAPTURE)).toHaveLength(94);
+    const found = buttonCentre(area.centre, CAMERA_BUTTON.cross, CAPTURE);
+    // Measured on the capture: the disc's middle at 0.3950, 0.3089.
+    expect(found?.x).toBeCloseTo(0.395, 2);
+    expect(found?.y).toBeCloseTo(0.309, 2);
+    expect(buttonBoxes(found as Point, CAPTURE)).toHaveLength(17);
+    expect(isPlayButton(CAMERA_BUTTON.button)).toBe(true);
+    expect(playRefusal(found as Point, area, CAPTURE)).toBeNull();
+  });
+
+  test("finds no button where the cross misses a disc", () => {
+    const grey: Rgb = [100, 101, 101];
+    const dark: Rgb = [56, 56, 56];
+    expect(buttonCentre(area.centre, Array<Rgb>(94).fill(grey), CAPTURE)).toBeNull();
+    // A dark patch the size of the whole cross is no disc: its chords are too long.
+    expect(buttonCentre(area.centre, Array<Rgb>(94).fill(dark), CAPTURE)).toBeNull();
+    // Nor a speck: chords too short.
+    const speck = Array<Rgb>(94).fill(grey);
+    speck[23] = dark;
+    speck[47 + 23] = dark;
+    expect(buttonCentre(area.centre, speck, CAPTURE)).toBeNull();
+    // A row on the button and a column off it.
+    const half = [...CAMERA_BUTTON.cross.slice(0, 47), ...Array<Rgb>(47).fill(grey)];
+    expect(buttonCentre(area.centre, half, CAPTURE)).toBeNull();
+  });
+
+  test("doesn't take other pixels for the button", () => {
+    const [centre, ...rings] = CAMERA_BUTTON.button;
+    expect(isPlayButton(CAMERA_BUTTON.button.slice(1))).toBe(false);
+    expect(isPlayButton([[56, 56, 56], ...rings])).toBe(false);
+    expect(isPlayButton([centre as Rgb, ...rings.slice(0, 7), [120, 120, 120], ...rings.slice(8)])).toBe(
+      false,
+    );
+    // No edge: dark all round, beyond the disc too.
+    expect(isPlayButton([centre as Rgb, ...Array<Rgb>(16).fill([56, 56, 56])])).toBe(false);
+  });
+
+  test("refuses a button not wholly inside the picture, or touching a no-go zone", () => {
+    const found = buttonCentre(area.centre, CAMERA_BUTTON.cross, CAPTURE) as Point;
+    const near = (dx: number, dy: number) => ({ x: found.x + dx, y: found.y + dy });
+    expect(playRefusal(near(-0.27, 0), area, CAPTURE)).toContain("isn't inside");
+    expect(playRefusal(near(0.26, 0), area, CAPTURE)).toContain("isn't inside");
+    expect(playRefusal(near(0, -0.21), area, CAPTURE)).toContain("isn't inside");
+    expect(playRefusal(near(0, 0.21), area, CAPTURE)).toContain("isn't inside");
+    const zone: PlayArea = { ...area, noGo: [{ x: found.x, y: found.y, w: 0.01, h: 0.01 }] };
+    expect(playRefusal(found, zone, CAPTURE)).toContain("too close to the print controls");
+    const beside: PlayArea = { ...area, noGo: [{ x: found.x + 0.1, y: found.y, w: 0.01, h: 0.01 }] };
+    expect(playRefusal(found, beside, CAPTURE)).toBeNull();
   });
 });

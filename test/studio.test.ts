@@ -1,8 +1,10 @@
 import { describe, expect, test } from "vitest";
+import type { Rgb } from "../src/screen.js";
 import { cameraView, Studio, type StudioOptions, TESTED } from "../src/studio.js";
 import type { DeviceStatus, Instance, OcrItem, WebArea, WebItem } from "../src/types.js";
 import {
   AMS_COLOURS,
+  CAMERA_BUTTON,
   DIALOG,
   FakeOsa,
   FakeRunner,
@@ -405,10 +407,12 @@ describe("status", () => {
 });
 
 describe("snapshot", () => {
-  test("presses play on an old still, waits for the stream, and crops the camera view", async () => {
+  test("presses play on an old still, at the button it found, waits for the stream, and crops the camera view", async () => {
+    // The real 2026-12-01 reading says "Non-live image"; the colours are jxa/colour.js's of the real button.
     const { studio, screen, osa, runner } = setup({ osa: { click: { clicked: true } } });
     runner.clock = new Date(2026, 11, 1, 14, 22, 26).getTime();
     screen.ocrQueue.push(fixture("device-printing"), fixture("device-printing"));
+    screen.coloursQueue.push(CAMERA_BUTTON.cross, CAMERA_BUTTON.button);
     const r = await studio.snapshot();
     expect(r).toEqual({
       pid: 11,
@@ -419,15 +423,35 @@ describe("snapshot", () => {
         ageSeconds: 51, // the clock moved six seconds while it waited
         note: "Not live: a still the camera took at 2026-12-01 14:21:41, 51 s ago. The bed may look different now.",
       },
+      play: {
+        pressed: true,
+        why: "Bambu Studio said the view is closed or a still, and its play button was found",
+      },
       image: "/crop/1.png",
     });
-    const [click] = osa.named("click");
-    expect(click?.slice(0, 2)).toEqual([11, "plate"]);
+    const clicks = osa.named("click");
+    expect(clicks).toHaveLength(1);
+    expect(clicks[0]?.slice(0, 6)).toEqual([11, "plate", PROJECT.x, PROJECT.y, PROJECT.w, PROJECT.h]);
+    // At the disc's middle, measured on the capture at 0.3950, 0.3089 of the window.
+    expect(clicks[0]?.[6]).toBeCloseTo(PROJECT.x + 0.395 * PROJECT.w, -1);
+    expect(clicks[0]?.[7]).toBeCloseTo(PROJECT.y + 0.309 * PROJECT.h, -1);
     expect(runner.slept).toContain(6_000);
     const box = screen.crops[0]?.box;
     expect(box?.x).toBeCloseTo(0.134, 2);
     expect(box?.w).toBeGreaterThan(0.5);
     expect(box?.h).toBeGreaterThan(0.4);
+  });
+
+  test("presses play when the live view closed itself", async () => {
+    const closed = [
+      ...fixture("device-printing").filter((i) => !/Non-live|Captured/.test(i.t)),
+      item("Temporarily closed because there is no activity", 0.15, 0.5),
+    ];
+    const { studio, screen, osa } = setup({ osa: { click: { clicked: true } } });
+    screen.ocrQueue.push(closed, [item("Camera", 0.13, 0.07, 0.03, 0.01), item("• Live", 0.14, 0.1)]);
+    screen.coloursQueue.push(CAMERA_BUTTON.cross, CAMERA_BUTTON.button);
+    expect((await studio.snapshot()).play.pressed).toBe(true);
+    expect(osa.named("click")).toHaveLength(1);
   });
 
   test("reports a still whose words text recognition lost without pressing anything", async () => {
@@ -437,19 +461,71 @@ describe("snapshot", () => {
     screen.ocrQueue.push(fixture("device-printing-a3"));
     const r = await studio.snapshot();
     expect(osa.named("click")).toEqual([]);
+    expect(screen.colouredMany).toEqual([]);
     expect(r.capturedAt).toBe("2026-12-02 17:36:22");
     expect(r.camera.live).toBe(false);
+    expect(r.play).toEqual({ pressed: false, why: "Bambu Studio doesn't say the view is closed or a still" });
   });
 
-  test("presses play when the live view closed itself", async () => {
-    const { studio, screen, osa } = setup({ osa: { click: { clicked: true } } });
-    const closed = [
-      item("Camera", 0.13, 0.07, 0.03, 0.01),
-      item("Temporarily closed because there is no activity", 0.15, 0.5),
-    ];
-    screen.ocrQueue.push(closed, [item("Camera", 0.13, 0.07, 0.03, 0.01), item("• Live", 0.14, 0.1)]);
-    await studio.snapshot();
-    expect(osa.named("click")).toHaveLength(1);
+  describe("never presses play", () => {
+    async function refused(items: OcrItem[], colours: Rgb[][] = []) {
+      const { studio, screen, osa, runner } = setup({ osa: { click: { clicked: true } } });
+      runner.clock = new Date(2026, 11, 1, 15, 21, 41).getTime();
+      screen.ocrQueue.push(items);
+      screen.coloursQueue.push(...colours);
+      const r = await studio.snapshot();
+      expect(osa.named("click")).toEqual([]);
+      // The still is still reported, with its age.
+      expect(r.camera.note).toBe(
+        "Not live: a still the camera took at 2026-12-01 14:21:41, 1 h 0 min ago. The bed may look different now.",
+      );
+      expect(r.play.pressed).toBe(false);
+      return r.play.why;
+    }
+
+    test("when the pixels at the picture's middle aren't a disc", async () => {
+      const grey = Array<Rgb>(94).fill([100, 101, 101]);
+      expect(await refused(fixture("device-printing"), [grey])).toBe(
+        "no play button at the camera picture's middle",
+      );
+    });
+
+    test("when a disc is there but isn't the button: no triangle, or no edge", async () => {
+      const [, ...rings] = CAMERA_BUTTON.button;
+      expect(await refused(fixture("device-printing"), [CAMERA_BUTTON.cross, [[56, 56, 56], ...rings]])).toBe(
+        "what is at the camera picture's middle doesn't look like the play button",
+      );
+    });
+
+    test("when the button found falls in the no-go zone over the print controls", async () => {
+      // Edited from the real reading: the Printing Progress header moved up to 0.205 of the window, so the zone
+      // 80 points above it reaches the button, which still fits inside the picture.
+      const shifted = fixture("device-printing").map((i) =>
+        i.t === "Printing Progress" ? { ...i, y: 0.205 } : i,
+      );
+      expect(await refused(shifted, [CAMERA_BUTTON.cross, CAMERA_BUTTON.button])).toBe(
+        "the button found is too close to the print controls",
+      );
+    });
+
+    test("when the button found isn't inside the camera picture", async () => {
+      // Edited: the Control label read far left, so the picture is too narrow for the button found.
+      const narrow = fixture("device-printing").map((i) => (i.t === "Control" ? { ...i, x: 0.17 } : i));
+      expect(await refused(narrow, [CAMERA_BUTTON.cross, CAMERA_BUTTON.button])).toBe(
+        "the button found isn't inside the camera picture",
+      );
+    });
+
+    test("when the camera panel's edges aren't read", async () => {
+      const noControl = fixture("device-printing").filter((i) => i.t !== "Control");
+      expect(await refused(noControl)).toContain("camera panel's edges aren't read");
+    });
+
+    test("when the Printing Progress header isn't read while a job shows", async () => {
+      const noHeader = fixture("device-printing").filter((i) => i.t !== "Printing Progress");
+      expect(noHeader.some((i) => i.t === "pcie-box-test-plate")).toBe(true);
+      expect(await refused(noHeader)).toContain("Printing Progress header isn't read");
+    });
   });
 
   test("falls back to the usual layout without those panels", async () => {

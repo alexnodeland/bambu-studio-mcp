@@ -8,13 +8,17 @@ Through the thirteen tools, an agent can:
 
 - read Bambu Studio's state, versions and windows (`doctor`, `instances`);
 - open a `.3mf` and slice it (`open`, `slice`), which may click the Prepare tab, and close a project's window (`close`, and `open` for an older copy of the same project), which stops at any question such as whether to save;
-- read the printer's state and its camera (`status`, `snapshot`), which may click the Device tab, its Status page and the camera's play button, and an AMS slot's colour (`slot-colour`), which reads the Device tab as `status` does;
+- read the printer's state and its camera (`status`, `snapshot`), which may click the Device tab, its Status page and the camera's play button (only where the guard below allows), and an AMS slot's colour (`slot-colour`), which reads the Device tab as `status` does;
 - read the print history (`history`), which clicks the Home tab, its Print History and a print page's return button;
 - find a print's project file to open it again (`find-project`), which reads Bambu Studio's settings file and lists folders, and touches neither Bambu Studio's window nor the printer's storage;
 - open, read and close the Send print job dialog (`preview`, `cancel`); `preview` with `slots` closes the dialog and makes no token unless it maps the filaments to those AMS slots;
 - ask to send a previewed job (`send`), which only goes ahead once a person says yes.
 
 Every tool that reads Bambu Studio takes screenshots of its window. As an MCP server, it returns them to the client, and so to the model: they show your printer's name, your projects and your camera's picture.
+
+### The camera's play button
+
+The camera's play button is drawn just above the print's own pause and stop controls, and a click lands wherever it is sent. `snapshot` clicks it only when Bambu Studio's own words say the view is closed or a still, the Camera, Control and Printing Progress labels are all read, the button's dark disc and white triangle are found by their pixels at the camera picture's middle, the whole button lies inside the picture, and it is clear of a no-go zone: everything from 80 points above the Printing Progress header down, and 40 points around the print controls. Otherwise it clicks nothing and reports the still and its age ([Tools](tools.md#snapshot)). The guard is proven against captures only, not on a live Bambu Studio.
 
 ## What it can't do
 

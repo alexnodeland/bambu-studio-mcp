@@ -5,16 +5,23 @@ import { Osa, type OsaLike } from "./osa.js";
 import {
   amsBox,
   amsSpots,
+  buttonBoxes,
+  buttonCentre,
   clean,
   controlStrip,
   controlsShown,
+  crossBoxes,
   diffDialogs,
   isPending,
+  isPlayButton,
   nearSlots,
   oneLetterApart,
+  type Point,
   parseDevice,
   parseHistory,
   parseSendDialog,
+  playArea,
+  playRefusal,
   readAms,
   SLOT_NAME,
   slotMismatch,
@@ -143,6 +150,8 @@ export interface SnapshotResult {
   /** When the still was taken; the same as `camera.capturedAt`. */
   capturedAt: string | null;
   camera: CameraView;
+  /** Whether the camera's play button was pressed, and why or why not. */
+  play: { pressed: boolean; why: string };
   image: string;
 }
 
@@ -842,34 +851,66 @@ export class Studio implements StudioLike {
     const at = await this.locate(target);
     let view = await this.deviceView(at);
     let box = this.cameraBox(view.items);
+    let play = { pressed: false, why: "Bambu Studio doesn't say the view is closed or a still" };
     // Bambu Studio closes the live view after a while, and otherwise shows an old still: press its play
-    // button, in the middle of the camera view, and give the stream a moment.
+    // button, and give the stream a moment. Only on its own words (a capture time read without them, such as
+    // "tured at …", is reported as a still, never pressed for), and only where playButton says.
     if (view.items.some((i) => /Temporarily closed|Non-live image/i.test(i.t))) {
-      const { window } = at;
-      const point = centre(window, box);
-      await this.osa.call("click", [
-        at.pid,
-        window.name,
-        window.x,
-        window.y,
-        window.w,
-        window.h,
-        point.x,
-        point.y,
-      ]);
-      await this.runner.sleep(6_000);
-      view = await this.deviceView(at);
-      box = this.cameraBox(view.items);
+      const button = await this.playButton(at, view);
+      if (typeof button === "string") play = { pressed: false, why: button };
+      else {
+        const { window } = at;
+        const point = centre(window, { ...button, w: 0, h: 0 });
+        await this.osa.call("click", [
+          at.pid,
+          window.name,
+          window.x,
+          window.y,
+          window.w,
+          window.h,
+          point.x,
+          point.y,
+        ]);
+        play = {
+          pressed: true,
+          why: "Bambu Studio said the view is closed or a still, and its play button was found",
+        };
+        await this.runner.sleep(6_000);
+        view = await this.deviceView(at);
+        box = this.cameraBox(view.items);
+      }
     }
-    // The click above stays on Bambu Studio's own words. A capture time read without them ("tured at …") is
-    // reported as a still, never pressed for.
     const camera = cameraView(parseDevice(view.items), this.runner.now());
     return {
       pid: at.pid,
       capturedAt: camera.capturedAt,
       camera,
+      play,
       image: await this.screen.crop(view.path, box),
     };
+  }
+
+  /**
+   * Where to press the camera's play button, or why not. The button sits just above the print's own controls
+   * (pause, stop), so the click is only ever made at a dark disc with a white triangle that is really there,
+   * inside the camera picture, and 80 points clear of the Printing Progress header: the panel's labels must be
+   * read, the button found by its pixels (a cross through the picture's middle, then its centre and two rings
+   * around it), and the button whole inside the picture and out of the zone.
+   */
+  private async playButton(at: Located, view: { path: string; items: OcrItem[] }): Promise<Point | string> {
+    const size = { w: at.window.w, h: at.window.h };
+    const area = playArea(view.items, size);
+    if (typeof area === "string") return area;
+    const found = buttonCentre(
+      area.centre,
+      await this.screen.colours(view.path, crossBoxes(area.centre, size)),
+      size,
+    );
+    if (found === null) return "no play button at the camera picture's middle";
+    if (!isPlayButton(await this.screen.colours(view.path, buttonBoxes(found, size)))) {
+      return "what is at the camera picture's middle doesn't look like the play button";
+    }
+    return playRefusal(found, area, size) ?? found;
   }
 
   private statePath(token: string): string {

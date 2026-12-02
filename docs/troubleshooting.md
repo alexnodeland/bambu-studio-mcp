@@ -70,7 +70,7 @@ The dialog was still open 90 seconds after the click. Its `notices` and `image` 
 
 ### The picture is old
 
-Bambu Studio stops the live view after a while and shows a still. `snapshot` presses play when it sees that and reads again six seconds later, but the stream may not be back yet. `camera.note` says plainly whether the picture is live and, for a still, when it was taken and how long ago. `capturedAt` of `null` doesn't mean live: `camera.live` does. Take another snapshot, or press play in Bambu Studio's Device tab.
+Bambu Studio stops the live view after a while and shows a still. `snapshot` presses play when Bambu Studio says so and its guard finds the button (`play.why` says why it didn't), and reads again six seconds later, but the stream may not be back yet. `camera.note` says plainly whether the picture is live and, for a still, when it was taken and how long ago. `capturedAt` of `null` doesn't mean live: `camera.live` does. Take another snapshot, or press play in Bambu Studio's Device tab.
 
 ## Projects
 

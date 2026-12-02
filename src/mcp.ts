@@ -114,9 +114,9 @@ export function createServer(studio: StudioLike, options: ServerOptions = { conf
     {
       title: "Camera snapshot",
       description:
-        "The printer camera's picture from the Device tab: look at it to see the bed. It may be an older still, hours old: camera.note says plainly whether it is live, and when a still was taken.",
+        "The printer camera's picture from the Device tab: look at it to see the bed. It may be an older still, hours old: camera.note says plainly whether it is live, and when a still was taken. It presses the camera's play button only on Bambu Studio's own still words, at the button it finds by its pixels inside the picture, clear of the print controls; play.why says whether and why.",
       inputSchema: target,
-      // Not read-only: it may click the Device tab and the camera's play button.
+      // Not read-only: it may click the Device tab and, under its guard, the camera's play button.
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
     },
     (args) => answer(studio, () => studio.snapshot(args)),

@@ -75,7 +75,13 @@ export class FakeStudio implements StudioLike {
 
   async snapshot(target?: Target) {
     this.note("snapshot", target);
-    return { pid: 11, capturedAt: null, camera, image: "/shot/camera.png" };
+    return {
+      pid: 11,
+      capturedAt: null,
+      camera,
+      play: { pressed: false, why: "" },
+      image: "/shot/camera.png",
+    };
   }
 
   async preview(target?: Target, options?: PreviewOptions): Promise<Preview> {
