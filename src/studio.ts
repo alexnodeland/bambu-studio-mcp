@@ -3,19 +3,25 @@ import { askToSend } from "./confirm.js";
 import { BsmError } from "./errors.js";
 import { Osa, type OsaLike } from "./osa.js";
 import {
+  amsBox,
+  amsSpots,
   clean,
+  controlStrip,
+  controlsShown,
   diffDialogs,
   isPending,
   oneLetterApart,
   parseDevice,
   parseHistory,
   parseSendDialog,
+  readAms,
   unmet,
 } from "./parse.js";
 import { findProjects, type ProjectMatches, type ProjectQuery } from "./projects.js";
 import { defaultStateDir, nodeRunner, type Runner } from "./runner.js";
 import { isGreen, Screen, type ScreenLike } from "./screen.js";
 import type {
+  Ams,
   Box,
   DeviceStatus,
   Expect,
@@ -122,6 +128,8 @@ export interface CameraView {
 export interface StatusResult {
   pid: number;
   status: DeviceStatus;
+  /** The AMS panel's slots, humidity and the slot feeding each nozzle; null when the Device tab shows none. */
+  ams: Ams | null;
   camera: CameraView;
   image: string;
 }
@@ -715,11 +723,51 @@ export class Studio implements StudioLike {
     return findProjects(this.runner, query);
   }
 
+  /**
+   * The Device tab read in full: its text, then the AMS panel read again on its own, and colours sampled in one
+   * go, for the AMS's swatches and paths and for the print controls. A green resume control where the orange
+   * pause one usually is means the print is paused, whatever the words say.
+   */
   async status(target: Target = {}): Promise<StatusResult> {
     const at = await this.locate(target);
     const view = await this.deviceView(at);
     const status = parseDevice(view.items);
-    return { pid: at.pid, status, camera: cameraView(status, this.runner.now()), image: view.path };
+    const size = { w: at.window.w, h: at.window.h };
+    const panel = amsBox(view.items, size);
+    const ams = panel === null ? null : amsSpots(await this.readPart(view.path, panel), size);
+    const strip = controlStrip(view.items, size) ?? [];
+    const boxes = [...(ams?.spots.flatMap((s) => [s.swatch, s.path, s.beside]) ?? []), ...strip];
+    const colours = boxes.length === 0 ? [] : await this.screen.colours(view.path, boxes);
+    const controls = controlsShown(colours.slice(colours.length - strip.length));
+    const running = status.state === "printing" || status.state === "preparing" || status.state === "unknown";
+    if (controls === "resume" && running && (status.job !== null || status.percent !== null)) {
+      status.state = "paused";
+    }
+    return {
+      pid: at.pid,
+      status,
+      ams: ams === null ? null : readAms(ams, colours),
+      camera: cameraView(status, this.runner.now()),
+      image: view.path,
+    };
+  }
+
+  /** The text in a part of a screenshot, read on its own, with its boxes in the whole picture's terms. */
+  private async readPart(path: string, part: Box): Promise<OcrItem[]> {
+    const items = await this.screen.ocr(await this.screen.crop(path, part));
+    return items.map((i) => ({
+      t: i.t,
+      x: part.x + i.x * part.w,
+      y: part.y + i.y * part.h,
+      w: i.w * part.w,
+      h: i.h * part.h,
+    }));
+  }
+
+  /** The Device tab's text alone, for send's quick looks after its click. */
+  private async device(pid: number): Promise<{ status: DeviceStatus; image: string }> {
+    const view = await this.deviceView(await this.locate({ pid }));
+    return { status: parseDevice(view.items), image: view.path };
   }
 
   /** The camera view's box on the Device tab: between its label, the Control panel and the progress panel. */
@@ -929,13 +977,13 @@ export class Studio implements StudioLike {
       return { result: "not-sent", job: dialog.job, notices, status: null, image: after };
     }
     await this.runner.sleep(3_000);
-    let read = await this.status({ pid });
+    let read = await this.device(pid);
     // The printer fetches the job first: the Device tab shows it "Downloading...(100%)", then running (2026-12-02).
     // Until it moves on, look again, within the same 90 seconds from the click.
     const mine = (s: DeviceStatus) => sameJob(s.job, dialog.job);
     while (mine(read.status) && isPending(read.status.stage) && this.runner.now() < deadline) {
       await this.runner.sleep(this.opts.pollMs);
-      read = await this.status({ pid });
+      read = await this.device(pid);
     }
     const { status, image: shot } = read;
     const started =

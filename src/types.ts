@@ -75,10 +75,31 @@ export interface DeviceStatus {
   remaining: string | null;
   /** As shown, "00:34"; "00:34 +1" when Bambu Studio's badge says it falls on the next day. */
   finish: string | null;
+  /** What the Device tab says paused the print ("Paused (filament ran out)"), when it says; null otherwise. */
+  pauseReason: string | null;
   /** True when the camera shows live video, false when it shows an older still or its view is closed. */
   cameraLive: boolean | null;
   /** When the camera's still was taken, "2026-12-02 17:36:22", in the app's local time. */
   cameraCapturedAt: string | null;
+}
+
+/** One AMS slot as the Device tab draws it. */
+export interface AmsSlot {
+  /** "A1" to "A4" (another unit's letter when the panel shows another), or "Ext". */
+  slot: string;
+  /** The material as written on the slot, "PLA", "PETG"; "?" when Bambu Studio doesn't know it. */
+  material: string;
+  /** The slot's colour, "#F8F5F3", sampled from its swatch. A transparent filament's checkerboard reads as grey. */
+  colour: string;
+}
+
+/** The AMS panel of the Device tab. */
+export interface Ams {
+  slots: AmsSlot[];
+  /** The AMS's humidity, in percent, when it reads cleanly. */
+  humidity: number | null;
+  /** The slots whose path to a nozzle is drawn bold: the filament in that nozzle. Empty when none is. */
+  feeding: string[];
 }
 
 /** What a send must find in the dialog. Strings match case-insensitively as substrings; lists exactly. */
