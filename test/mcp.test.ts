@@ -23,6 +23,7 @@ describe("the MCP server", () => {
       "bambu_cancel",
       "bambu_close",
       "bambu_doctor",
+      "bambu_history",
       "bambu_instances",
       "bambu_open",
       "bambu_preview",
@@ -65,6 +66,13 @@ describe("the MCP server", () => {
     ["bambu_preview", {}, "preview", {}, true],
     ["bambu_cancel", {}, "cancel", {}, false],
     ["bambu_close", { pid: 11 }, "close", { pid: 11 }, false],
+    [
+      "bambu_history",
+      { pid: 11, query: "bin", limit: 3 },
+      "history",
+      { target: { pid: 11, project: undefined }, query: { query: "bin", limit: 3 } },
+      false,
+    ],
   ])("%s calls %s", async (tool, args, method, arg, image) => {
     const studio = new FakeStudio();
     const r = (await (await connect(studio)).callTool({ name: tool, arguments: args })) as Result;

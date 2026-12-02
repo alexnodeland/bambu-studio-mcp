@@ -87,3 +87,31 @@ export interface Expect {
   slots?: string[] | undefined;
   materials?: string[] | undefined;
 }
+
+/** A static text or button in one of Bambu Studio's web pages, read from accessibility: exact text, global points. */
+export interface WebItem extends Rect {
+  role: "text" | "button";
+  t: string;
+}
+
+/** One web page in a window (the Home tab's menu is named "homepage"), with what it shows in document order. */
+export interface WebArea extends Rect {
+  name: string;
+  items: WebItem[];
+}
+
+/** One print in Bambu Studio's Print History, as its card shows it. */
+export interface HistoryEntry {
+  title: string;
+  /** Sliced from a project of your own (the card's "Gcode" badge); false for a MakerWorld model's profile. */
+  own: boolean;
+  /** The print time as shown: "1.1h", "30min", "16s". */
+  duration: string;
+  printer: string;
+  /** "Plate 1", or "Plate 2 - 1x2" with the plate's name. */
+  plate: string;
+  /** When it started, as shown, "2026-12-02 10:12" (the app's local time). */
+  started: string;
+  /** "success", "canceled", "printing" or "failed"; null when the card shows none. */
+  result: string | null;
+}

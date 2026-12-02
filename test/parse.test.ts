@@ -6,11 +6,12 @@ import {
   diffDialogs,
   isReady,
   parseDevice,
+  parseHistory,
   parseSendDialog,
   toSeconds,
   unmet,
 } from "../src/parse.js";
-import type { SendDialog } from "../src/types.js";
+import type { SendDialog, WebItem } from "../src/types.js";
 import { fixture, item } from "./helpers.js";
 
 describe("clean", () => {
@@ -248,5 +249,81 @@ describe("unmet", () => {
     expect(unmet({ ...dialog, grams: Number.NaN }, { grams: 56.5 })).toEqual([
       "grams: expected 56.5, dialog shows NaN",
     ]);
+  });
+});
+
+/** Texts as accessibility gives them, in document order; their places don't matter to the parser. */
+const web = (...texts: string[]): WebItem[] =>
+  texts.map((t) => ({ role: "text", t, x: 0, y: 0, w: 1, h: 1 }));
+
+describe("parseHistory", () => {
+  test("reads each card: own (Gcode) or MakerWorld, its print time, printer, plate, start and result", () => {
+    const page = parseHistory(
+      web(
+        "Print History",
+        "Gcode",
+        "storage-bin-x2",
+        "1.1h",
+        "Workshop X2D(X2D)",
+        "Plate 1",
+        "(2026/12/02 10:12)",
+        "Printing",
+        "Desk Cable Clip",
+        "16s",
+        "Workshop X2D(X2D)",
+        "Plate 2 - Small clips",
+        "(2026/11/30 08:41)",
+        "Canceled",
+        "No more data",
+      ),
+    );
+    expect(page).toEqual({
+      complete: true,
+      entries: [
+        {
+          title: "storage-bin-x2",
+          own: true,
+          duration: "1.1h",
+          printer: "Workshop X2D(X2D)",
+          plate: "Plate 1",
+          started: "2026-12-02 10:12",
+          result: "printing",
+        },
+        {
+          title: "Desk Cable Clip",
+          own: false,
+          duration: "16s",
+          printer: "Workshop X2D(X2D)",
+          plate: "Plate 2 - Small clips",
+          started: "2026-11-30 08:41",
+          result: "canceled",
+        },
+      ],
+    });
+  });
+
+  test("skips a card missing a field rather than misread it, and says when more may load", () => {
+    const page = parseHistory(
+      web(
+        "(2026/12/01 11:00)", // a start with nothing before it
+        "Half a card",
+        "Workshop X2D(X2D)",
+        "Plate 1",
+        "no time",
+        "(2026/12/01 12:00)", // the print time isn't one
+        "Odd plate",
+        "30min",
+        "Workshop X2D(X2D)",
+        "Bed 1",
+        "(2026/12/01 13:00)", // the plate isn't one
+        "Last",
+        "30min",
+        "Workshop X2D(X2D)",
+        "Plate 1",
+        "(2026/12/01 14:00)",
+      ),
+    );
+    expect(page.complete).toBe(false);
+    expect(page.entries.map((e) => [e.title, e.result])).toEqual([["Last", null]]);
   });
 });

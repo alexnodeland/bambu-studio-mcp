@@ -125,6 +125,7 @@ sequenceDiagram
 | `bambu_send`      | `send --token <t>` | Sends the previewed job, after the checks and a person's yes                                                        |
 | `bambu_cancel`    | `cancel`           | Closes the Send print job dialog without sending                                                                    |
 | `bambu_close`     | `close`            | Closes a project's window, which ends its Bambu Studio instance. Stops at any question, such as whether to save     |
+| `bambu_history`   | `history`          | Every print on the Bambu account, from the Home tab's Print History, read exactly; `query` searches them            |
 
 `bambu-studio-mcp serve` runs the MCP server over stdio. Answers are JSON, and screenshots come back as images over MCP, or as PNG paths from the CLI. With more than one project open, name one by `pid` or `project`. [Tools and commands](docs/tools.md) has every input, answer and refusal.
 
@@ -195,7 +196,7 @@ npx bambu-studio-mcp status
 | :-: | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 💯  | **100% coverage** of `src/`: every line, branch, function and statement, with Vitest. Everything that touches the Mac goes through one `Runner`, which the tests replace with fakes, so the whole suite runs on Linux |
 | 🔒  | **TypeScript strict**, with `noUncheckedIndexedAccess` and `exactOptionalPropertyTypes`; **Biome** for lint and formatting; **knip** for unused files, exports and dependencies                                       |
-| 💨  | **A smoke test** starts the built server over stdio, as a client would, and lists its ten tools; **publint** and a dry-run pack check what npm would get                                                              |
+| 💨  | **A smoke test** starts the built server over stdio, as a client would, and lists its eleven tools; **publint** and a dry-run pack check what npm would get                                                           |
 | 🍎  | **The JXA scripts are compiled on macOS** in CI, the only place `osacompile` exists, and `make live` runs the read-only ones against a real Bambu Studio                                                              |
 | 🧾  | **Fixtures are recognized text**, never screenshots, with names replaced. The git hooks refuse images in `test/fixtures/` and run gitleaks                                                                            |
 | 🛡️  | **CodeQL** on every pull request, every push to `main` and every week; **OpenSSF Scorecard** every week; workflows with no default permissions, and actions pinned to commit digests                                  |

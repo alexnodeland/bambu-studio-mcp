@@ -39,6 +39,7 @@ describe("the JXA scripts", () => {
       "permissions.js",
       "reveal.js",
       "wait-window.js",
+      "web-text.js",
     ]);
   });
 

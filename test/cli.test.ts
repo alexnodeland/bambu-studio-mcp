@@ -54,6 +54,16 @@ describe("main", () => {
     [["preview"], "preview", { pid: undefined, project: undefined }],
     [["cancel"], "cancel", { pid: undefined, project: undefined }],
     [["close", "--pid", "11"], "close", { pid: 11, project: undefined }],
+    [
+      ["history", "--query", "bin", "--limit", "3"],
+      "history",
+      { target: { pid: undefined, project: undefined }, query: { query: "bin", limit: 3 } },
+    ],
+    [
+      ["history", "--pid", "11"],
+      "history",
+      { target: { pid: 11, project: undefined }, query: { query: undefined, limit: undefined } },
+    ],
   ])("%j calls %s and prints JSON", async (argv, method, arg) => {
     const { d, out, studio } = deps();
     expect(await main(argv, d)).toBe(0);
@@ -112,6 +122,8 @@ describe("main", () => {
     [["send", "--token", "t", "--grams", " "], "--grams must be a number"],
     [["status", "--nope"], "Unknown option"],
     [["frobnicate"], 'unknown command "frobnicate"'],
+    [["history", "--limit", "0"], "history --limit needs a whole number above 0"],
+    [["history", "--limit", "two"], "history --limit needs a whole number above 0"],
   ])("%j is a usage error", async (argv, message) => {
     const { d, err } = deps();
     expect(await main(argv, d)).toBe(2);

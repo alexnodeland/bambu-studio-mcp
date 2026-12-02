@@ -1,5 +1,15 @@
 import { BsmError } from "./errors.js";
-import type { Box, DeviceStatus, Expect, Filament, OcrItem, PrinterState, SendDialog } from "./types.js";
+import type {
+  Box,
+  DeviceStatus,
+  Expect,
+  Filament,
+  HistoryEntry,
+  OcrItem,
+  PrinterState,
+  SendDialog,
+  WebItem,
+} from "./types.js";
 
 /**
  * Reading Bambu Studio from recognized text. Its Prepare, Preview and Device views and its Send dialog
@@ -279,4 +289,36 @@ export function unmet(dialog: SendDialog, expect: Expect): string[] {
     );
   }
   return out;
+}
+
+const STARTED = /^\((\d{4})\/(\d{2})\/(\d{2}) (\d{2}:\d{2})\)$/;
+const PRINT_TIME = /^\d+(?:\.\d+)?(?:h|min|s)$/;
+const RESULTS: ReadonlySet<string> = new Set(["success", "canceled", "printing", "failed"]);
+
+/**
+ * The prints on Bambu Studio's Print History page, from its texts in document order (exact, from accessibility).
+ * Each card reads [Gcode] title, print time, printer, plate, (start), [result]. A card is found by its start
+ * and read backwards from there, so a card missing a field is skipped rather than misread. `complete` when the
+ * page says it has no more to load.
+ */
+export function parseHistory(items: readonly WebItem[]): { entries: HistoryEntry[]; complete: boolean } {
+  const t = items.map((i) => i.t.trim());
+  const entries: HistoryEntry[] = [];
+  t.forEach((text, i) => {
+    const m = STARTED.exec(text);
+    if (m === null || i < 4) return;
+    const [title, duration, printer, plate] = t.slice(i - 4, i) as [string, string, string, string];
+    if (!PRINT_TIME.test(duration) || !/^Plate \d+/.test(plate)) return;
+    const after = (t[i + 1] ?? "").toLowerCase();
+    entries.push({
+      title,
+      own: t[i - 5] === "Gcode",
+      duration,
+      printer,
+      plate,
+      started: `${m[1]}-${m[2]}-${m[3]} ${m[4]}`,
+      result: RESULTS.has(after) ? after : null,
+    });
+  });
+  return { entries, complete: t.includes("No more data") };
 }
