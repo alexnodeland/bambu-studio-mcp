@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.1](https://github.com/alexnodeland/bambu-studio-mcp/compare/bambu-studio-mcp-v0.3.0...bambu-studio-mcp-v0.3.1) (2026-12-02)
+
+
+### Bug Fixes
+
+* a non-number grams fails the send, status and snapshot are not read-only, and the release example names a real tag ([03e3b99](https://github.com/alexnodeland/bambu-studio-mcp/commit/03e3b990cb93d86be0af4da4334df6989849cbfb))
+
 ## [0.3.0](https://github.com/alexnodeland/bambu-studio-mcp/compare/bambu-studio-mcp-v0.2.0...bambu-studio-mcp-v0.3.0) (2026-12-01)
 
 
