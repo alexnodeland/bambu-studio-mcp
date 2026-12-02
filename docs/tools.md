@@ -98,9 +98,9 @@ Open a project and wait for its window.
 Slice the plate and wait until it can be printed.
 
 - **Takes:** an instance (see [Choosing an instance](#choosing-an-instance)).
-- **Does:** brings the instance to the front and presses ⌘R, Bambu Studio's own shortcut. Every two seconds it then reads the strip at the top of the window, and stops when the Print plate button is enabled (its label is there, and the button beside it is green). It gives up after ten minutes.
+- **Does:** reads the strip at the top of the window first. Unless it shows the Slice plate button, as on the Device tab where `status`, `snapshot` and `preview` leave the window, it clicks the Prepare tab's label. Then it brings the instance to the front and presses ⌘R, Bambu Studio's own shortcut. Every two seconds it then reads the strip at the top of the window, and stops when the Print plate button is enabled (its label is there, and the button beside it is green). It gives up after ten minutes.
 - **Returns:** `pid`, `window` and `image`, a screenshot of the whole window.
-- **Refuses:** `WINDOWS` when the instance shows any window besides its project window, such as an open dialog; `FOCUS` when it can't bring the instance to the front; `TIMEOUT` when the plate didn't become printable, which often means slicing failed.
+- **Refuses:** `WINDOWS` when the instance shows any window besides its project window, such as an open dialog, before it clicks or presses anything; `FOCUS` when it can't bring the instance to the front; `TIMEOUT` when the plate didn't become printable, which often means slicing failed.
 
 ## status
 

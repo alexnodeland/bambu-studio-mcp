@@ -33,7 +33,7 @@ Clicks are checked against where the window was when it was read. A window moved
 
 ### `WINDOWS` from `slice`
 
-`slice` presses ⌘R only when the project's instance shows its project window alone. Close any dialog it has open: `cancel` closes the Send print job dialog. Then slice again.
+`slice` clicks the Prepare tab and presses ⌘R only when the project's instance shows its project window alone. Close any dialog it has open: `cancel` closes the Send print job dialog. Then slice again.
 
 ## Several projects
 
