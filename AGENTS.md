@@ -2,21 +2,39 @@
 
 A CLI and MCP server that drives Bambu Studio on macOS through its own window: keyboard shortcuts,
 screenshots read by macOS's Vision text recognition, and clicks at points it has just read. It runs
-`osascript` (JavaScript for Automation), `screencapture`, `sips` and `open`, and nothing else.
+`osascript` (JavaScript for Automation, and AppleScript for the confirmation dialog), `screencapture`,
+`sips` and `open`, and, for `doctor`, `sw_vers` and `defaults`. Nothing else.
 
 ## Map
 
-| Path                                     | What it is                                                                                                                                   |
-| ---------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/runner.ts`                          | The only door to the machine: programs, files, clock. Tests replace it.                                                                      |
-| `src/osa.ts`                             | Runs `jxa/<name>.js` after `jxa/prelude.js`, with arguments, and parses its JSON.                                                            |
-| `jxa/`                                   | The JXA scripts. They run inside osascript, not Node. One per operation, all read-only except `keystroke`, `click` and `close-window`.       |
-| `src/screen.ts`                          | Capture, text recognition, colour, crop.                                                                                                     |
-| `src/parse.ts`                           | Reading Bambu Studio from recognized text: the Send dialog, the Device tab. Pure.                                                            |
-| `src/studio.ts`                          | The operations and the send contract.                                                                                                        |
-| `src/confirm.ts`                         | The native "Send?" dialog.                                                                                                                   |
-| `src/mcp.ts`, `src/cli.ts`, `src/bin.ts` | The two front doors and the process entry.                                                                                                   |
-| `test/`                                  | Vitest, with fakes for the runner, the scripts and the screen. `test/fixtures/` holds recognized text of real captures, with names replaced. |
+| Path                                     | What it is                                                                                                                                                                                                |
+| ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/runner.ts`                          | The only door to the machine: programs, files, clock. Tests replace it.                                                                                                                                   |
+| `src/osa.ts`                             | Runs `jxa/<name>.js` after `jxa/prelude.js`, with arguments, and parses its JSON.                                                                                                                         |
+| `jxa/`                                   | The JXA scripts. They run inside osascript, not Node. One per operation. `keystroke`, `click` and `close-window` act on Bambu Studio, and `reveal` may bring its window to the front; the rest only read. |
+| `src/screen.ts`                          | Capture, text recognition, colour, crop.                                                                                                                                                                  |
+| `src/parse.ts`                           | Reading Bambu Studio from recognized text: the Send dialog, the Device tab. Pure.                                                                                                                         |
+| `src/studio.ts`                          | The operations and the send contract. `TESTED` holds the versions it was tested on.                                                                                                                       |
+| `src/confirm.ts`                         | The native "Send?" dialog.                                                                                                                                                                                |
+| `src/mcp.ts`, `src/cli.ts`, `src/bin.ts` | The two front doors and the process entry.                                                                                                                                                                |
+| `test/`                                  | Vitest, with fakes for the runner, the scripts and the screen. `test/fixtures/` holds recognized text of real captures, with names replaced.                                                              |
+| `docs/`                                  | The user and contributor docs, linked from the README. `docs/README.md` is the index.                                                                                                                     |
+| `docs/assets/readme/`                    | The README's hero, light and dark.                                                                                                                                                                        |
+
+## Docs
+
+| Page                      | Covers                                                                                 |
+| ------------------------- | -------------------------------------------------------------------------------------- |
+| `README.md`               | The front door: what it does, how it works, the tools, safety in short, a quick start. |
+| `docs/getting-started.md` | Requirements, permissions, `doctor`, each client, a first print.                       |
+| `docs/tools.md`           | Every tool and CLI command: inputs, answers, what it reads and clicks, refusals.       |
+| `docs/safety.md`          | What an agent can and can't do, the checks before a send, where they end.              |
+| `docs/configuration.md`   | The environment variables, choosing an instance, the state folder, fixed timeouts.     |
+| `docs/errors.md`          | Every `ErrorCode` in `src/errors.ts`.                                                  |
+| `docs/how-it-works.md`    | The JXA scripts, reveal, reading, colour, clicks, testing without a Mac.               |
+| `docs/troubleshooting.md` | Symptoms and what to do.                                                               |
+| `docs/releasing.md`       | release-please, the tag, npm trusted publishing.                                       |
+| `CONTRIBUTING.md`         | Setup, each `make` target and what it proves, the rules, how a change lands.           |
 
 ## Rules
 
@@ -34,8 +52,14 @@ screenshots read by macOS's Vision text recognition, and clicks at points it has
 5. **Click only what was just read.** `click.js` refuses if the window moved. Points come from recognized
    text inside a verified window, never from constants.
 6. **Arguments, not interpolation.** Values go to `run(argv)`, never into script source.
+7. **Docs move with the code.** A change to a tool, an input, an answer, an error code, a check or a
+   timeout updates its page in `docs/` (and the README where it says so) in the same change. A newly
+   tested version goes into `TESTED`, the README and `docs/getting-started.md`.
+8. **No personal details in docs or fixtures**: no printer names, project names, home paths or
+   addresses. Use invented ones ("Workshop X2D", `~/prints/plate.3mf`).
 
 ## Commands
 
-`make check` (all of CI's Linux gate), `make fmt`, `make cov`, `make jxa` (osacompile every script),
-`make live` (read-only against the real app), `make inspect` (MCP Inspector).
+`make check` (all of CI's Linux gate), `make fmt`, `make cov`, `make pack` (publint and what npm would
+get), `make jxa` (osacompile every script), `make live` (read-only against the real app), `make inspect`
+(MCP Inspector).
