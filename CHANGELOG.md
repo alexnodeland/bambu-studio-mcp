@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.5.0](https://github.com/alexnodeland/bambu-studio-mcp/compare/bambu-studio-mcp-v0.4.1...bambu-studio-mcp-v0.5.0) (2026-12-02)
+
+
+### Features
+
+* history searches Bambu Studio's Print History, read exactly from its Home tab; status finds its way back from the Device tab's other pages ([#15](https://github.com/alexnodeland/bambu-studio-mcp/issues/15)) ([e062645](https://github.com/alexnodeland/bambu-studio-mcp/commit/e062645cb8ca6e1c8845b7a64cf651326773f94c))
+
+
+### Bug Fixes
+
+* send reports started when the job's name was misread by a trailing word or one letter, never a digit ([#16](https://github.com/alexnodeland/bambu-studio-mcp/issues/16)) ([5071cdd](https://github.com/alexnodeland/bambu-studio-mcp/commit/5071cdd0fccbc6f5f882b3c6bfb7b76940d36512))
+
 ## [0.4.1](https://github.com/alexnodeland/bambu-studio-mcp/compare/bambu-studio-mcp-v0.4.0...bambu-studio-mcp-v0.4.1) (2026-12-02)
 
 
