@@ -329,7 +329,7 @@ export function parseDevice(items: readonly OcrItem[]): DeviceStatus {
   const canceled = items.some((i) => /task was cancel+ed/i.test(i.t));
   const layer = items.map((i) => /Layer:?\s*(\d+)\s*\/\s*(\d+)/.exec(i.t)).find((m) => m !== null);
   const remaining = region.map((i) => remainingOf(i.t)).find((r) => r !== null);
-  const finishItem = items.find((i) => /Estimated finish time:\s*\S/.test(i.t));
+  const finishItem = items.find((i) => (afterFinish(i.t) ?? "") !== "");
   const stage = stageItem ? stageOf(clean(stageItem.t)) : null;
 
   return {
@@ -344,12 +344,21 @@ export function parseDevice(items: readonly OcrItem[]): DeviceStatus {
   };
 }
 
+const FINISH = "Estimated finish time:";
+
+/** The text after "Estimated finish time:", or null without it. Sliced, not matched: an unanchored ".*" after
+ * the label is slow on text that repeats it (CodeQL's js/polynomial-redos). */
+function afterFinish(text: string): string | null {
+  const at = text.indexOf(FINISH);
+  return at < 0 ? null : text.slice(at + FINISH.length).trim();
+}
+
 /**
  * The estimated finish time as shown, "00:34", and the green badge beside it when it falls on a later day:
  * "00:34 +1" is tomorrow. Text recognition reads the badge as an item of its own, "+1" (2026-12-02).
  */
 function finishOf(line: OcrItem, items: readonly OcrItem[]): string {
-  const time = ((/Estimated finish time:\s*(\S.*)$/.exec(line.t) as RegExpExecArray)[1] as string).trim();
+  const time = afterFinish(line.t) as string;
   const end = line.x + line.w;
   const badge = items.find(
     (i) =>
