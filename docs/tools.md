@@ -188,7 +188,7 @@ Press Send in the previewed dialog. **This starts a real print.** Only after `pr
 
   | `result`      | Meaning                                                                                                               |
   | ------------- | --------------------------------------------------------------------------------------------------------------------- |
-  | `started`     | The dialog closed, and the Device tab shows this job printing or preparing. `status` and `image` are the Device tab's |
+  | `started`     | The dialog closed, and the Device tab shows this job printing or preparing (its name may be the dialog's less a word: the dialog's edit pencil can read as one). `status` and `image` are the Device tab's |
   | `unconfirmed` | The dialog closed, but the Device tab doesn't show this job running yet. Look with `status`                           |
   | `not-sent`    | The dialog was still open 90 seconds after the click. `notices` holds what it said, and `image` shows it              |
 

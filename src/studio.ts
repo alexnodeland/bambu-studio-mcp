@@ -186,6 +186,16 @@ function labelIn(items: readonly OcrItem[], name: string): OcrItem | undefined {
   return undefined;
 }
 
+/**
+ * Whether the Device tab's job is the dialog's. The dialog's name has an edit pencil after it, which text
+ * recognition has read as a word of its own ("...-x2 2", 2026-12-02), so one name may be the other with a word
+ * more. This only reports whether a sent job started; it guards nothing.
+ */
+function sameJob(device: string | null, dialog: string | null): boolean {
+  if (device === null || dialog === null) return false;
+  return device === dialog || dialog.startsWith(`${device} `) || device.startsWith(`${dialog} `);
+}
+
 function centre(rect: Rect, box: Box): { x: number; y: number } {
   return { x: rect.x + (box.x + box.w / 2) * rect.w, y: rect.y + (box.y + box.h / 2) * rect.h };
 }
@@ -657,7 +667,7 @@ export class Studio implements StudioLike {
     await this.runner.sleep(3_000);
     const { status, image: shot } = await this.status({ pid });
     const started =
-      status.job === dialog.job && (status.state === "printing" || status.state === "preparing");
+      sameJob(status.job, dialog.job) && (status.state === "printing" || status.state === "preparing");
     return { result: started ? "started" : "unconfirmed", job: dialog.job, notices: [], status, image: shot };
   }
 

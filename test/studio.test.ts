@@ -643,6 +643,32 @@ describe("send", () => {
     screen.colourQueue.push(GREEN);
     expect((await studio.send({ token: preview.token })).result).toBe(result);
   });
+
+  test("counts the job as started when the dialog's name was read with its edit pencil as a word more", async () => {
+    // Read so on 2026-12-02: "gridfinity-bin-3x1x3u-mag-fit0.10-x2 2", the pencil after the name taken for a 2.
+    const pencil = fixture("send-dialog").map((i) =>
+      i.t === "pcie-box-test-plate" ? { ...i, t: "pcie-box-test-plate 2" } : i,
+    );
+    const runner = new FakeRunner({ osascript: "button returned:Send, gave up:false" });
+    const { studio, screen, preview } = await previewed({ runner }, pencil);
+    screen.ocrQueue.push(pencil, printing);
+    screen.colourQueue.push(GREEN);
+    expect(await studio.send({ token: preview.token })).toMatchObject({
+      result: "started",
+      status: { job: "pcie-box-test-plate" },
+    });
+  });
+
+  test("never counts a job as started when the Device tab shows none", async () => {
+    const runner = new FakeRunner({ osascript: "button returned:Send, gave up:false" });
+    const { studio, screen, preview } = await previewed({ runner });
+    screen.ocrQueue.push(
+      fixture("send-dialog"),
+      printing.filter((i) => i.t !== "pcie-box-test-plate"),
+    );
+    screen.colourQueue.push(GREEN);
+    expect((await studio.send({ token: preview.token })).result).toBe("unconfirmed");
+  });
 });
 
 describe("doctor", () => {
