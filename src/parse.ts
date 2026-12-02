@@ -252,7 +252,11 @@ export function unmet(dialog: SendDialog, expect: Expect): string[] {
   if (expect.duration !== undefined && squash(dialog.duration) !== squash(expect.duration)) {
     out.push(`duration: expected "${expect.duration}", dialog shows ${String(dialog.duration)}`);
   }
-  if (expect.grams !== undefined && (dialog.grams === null || Math.abs(dialog.grams - expect.grams) > 0.5)) {
+  // `!(… <= 0.5)`, not `… > 0.5`: a NaN on either side must fail the check, not pass it.
+  if (
+    expect.grams !== undefined &&
+    (dialog.grams === null || !(Math.abs(dialog.grams - expect.grams) <= 0.5))
+  ) {
     out.push(`grams: expected ${expect.grams}, dialog shows ${String(dialog.grams)}`);
   }
   const slots = dialog.filaments.map((f) => f.slot);

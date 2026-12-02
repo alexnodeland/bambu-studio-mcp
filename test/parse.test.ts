@@ -219,5 +219,10 @@ describe("unmet", () => {
       'duration: expected "1h27m", dialog shows null',
       "grams: expected 56.5, dialog shows null",
     ]);
+    // A NaN on either side fails the check instead of slipping past it.
+    expect(unmet(dialog, { grams: Number.NaN })).toEqual(["grams: expected NaN, dialog shows 56.5"]);
+    expect(unmet({ ...dialog, grams: Number.NaN }, { grams: 56.5 })).toEqual([
+      "grams: expected 56.5, dialog shows NaN",
+    ]);
   });
 });

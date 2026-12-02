@@ -72,6 +72,12 @@ function parse<O extends NonNullable<ParseArgsConfig["options"]>>(args: readonly
   }
 }
 
+function toGrams(text: string): number {
+  const grams = Number(text);
+  if (text.trim() === "" || !Number.isFinite(grams)) throw usage(`--grams must be a number, not "${text}"`);
+  return grams;
+}
+
 function toTarget(values: { pid?: string | undefined; project?: string | undefined }): Target {
   if (values.pid !== undefined && !/^\d+$/.test(values.pid))
     throw usage(`--pid must be a number, not "${values.pid}"`);
@@ -125,7 +131,7 @@ export async function main(argv: readonly string[], deps: CliDeps): Promise<numb
               printer: values.printer,
               plate: values.plate,
               duration: values.duration,
-              grams: values.grams === undefined ? undefined : Number(values.grams),
+              grams: values.grams === undefined ? undefined : toGrams(values.grams),
               slots: values.slot,
               materials: values.material,
             },

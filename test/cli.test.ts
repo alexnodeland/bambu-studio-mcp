@@ -107,6 +107,8 @@ describe("main", () => {
     [["open"], "open needs the path"],
     [["send"], "send needs --token"],
     [["slice", "--pid", "abc"], "--pid must be a number"],
+    [["send", "--token", "t", "--grams", "abc"], '--grams must be a number, not "abc"'],
+    [["send", "--token", "t", "--grams", " "], "--grams must be a number"],
     [["status", "--nope"], "Unknown option"],
     [["frobnicate"], 'unknown command "frobnicate"'],
   ])("%j is a usage error", async (argv, message) => {

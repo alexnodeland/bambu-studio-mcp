@@ -32,7 +32,13 @@ describe("the MCP server", () => {
     ]);
     const send = tools.find((t) => t.name === "bambu_send");
     expect(send?.annotations?.destructiveHint).toBe(true);
-    expect(tools.find((t) => t.name === "bambu_status")?.annotations?.readOnlyHint).toBe(true);
+    for (const name of ["bambu_doctor", "bambu_instances"]) {
+      expect(tools.find((t) => t.name === name)?.annotations?.readOnlyHint).toBe(true);
+    }
+    // status and snapshot may click the Device tab (and the camera's play button): not read-only.
+    for (const name of ["bambu_status", "bambu_snapshot"]) {
+      expect(tools.find((t) => t.name === name)?.annotations?.readOnlyHint).toBe(false);
+    }
   });
 
   test("bambu_send alone requires the person's interaction in the client, on every call", async () => {

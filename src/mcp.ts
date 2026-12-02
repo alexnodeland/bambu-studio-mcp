@@ -102,7 +102,9 @@ export function createServer(studio: StudioLike, options: ServerOptions = { conf
       description:
         "The printer's state, job, progress, layer and finish time from Bambu Studio's Device tab (switching to it if needed), with a screenshot.",
       inputSchema: target,
-      annotations: { readOnlyHint: true },
+      // Not read-only: it may click the Device tab. A read-only hint would let a client run it alongside
+      // other calls on the same window.
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
     },
     (args) => answer(studio, () => studio.status(args)),
   );
@@ -114,7 +116,8 @@ export function createServer(studio: StudioLike, options: ServerOptions = { conf
       description:
         "The printer camera's picture from the Device tab: look at it to see the bed. It may be an older still; capturedAt says when.",
       inputSchema: target,
-      annotations: { readOnlyHint: true },
+      // Not read-only: it may click the Device tab and the camera's play button.
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
     },
     (args) => answer(studio, () => studio.snapshot(args)),
   );
