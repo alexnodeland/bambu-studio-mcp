@@ -60,6 +60,15 @@ const BENIGN = [
 const WARNING =
   /\b(busy|offline|disconnect\w*|error|fail\w*|unable|cannot|can't|mismatch\w*|insufficient|warning|please|not (?:support\w*|connect\w*|ready|match\w*|enough|found|available))\b/i;
 
+/** A duration as the dialog shows it, or null. Text recognition reads a zero beside a unit letter as the letter O
+ * ("25m0s" → "25mOs"), so in a word that has a real digit and is otherwise a duration, O counts as 0. */
+function durationOf(text: string): string | null {
+  const t = clean(text);
+  if (!/\d/.test(t)) return null;
+  const zeroed = t.replace(/[Oo]/g, "0");
+  return DURATION.test(zeroed) ? zeroed : null;
+}
+
 /** "1h27m", "1h26min48s", "27m", "45s" → seconds; null if it isn't a duration. */
 export function toSeconds(text: string): number | null {
   const t = text.trim();
@@ -86,7 +95,7 @@ export function parseSendDialog(items: readonly OcrItem[]): SendDialog {
   }
 
   const header = items.filter((i) => i.y < 0.2 && i.x > 0.25);
-  const duration = header.find((i) => DURATION.test(clean(i.t)));
+  const duration = header.find((i) => durationOf(i.t) !== null);
   const grams = header.find((i) => GRAMS.test(clean(i.t)));
   const job = header.filter((i) => i !== duration && i !== grams).sort(byY)[0];
 
@@ -130,7 +139,7 @@ export function parseSendDialog(items: readonly OcrItem[]): SendDialog {
     ? { x: sendLabel.x, y: sendLabel.y, w: sendLabel.w, h: sendLabel.h }
     : null;
 
-  const durationText = duration ? clean(duration.t) : null;
+  const durationText = duration ? durationOf(duration.t) : null;
   return {
     job: job ? clean(job.t) : null,
     duration: durationText,
