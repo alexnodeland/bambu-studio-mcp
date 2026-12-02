@@ -1,6 +1,6 @@
 # Tools and commands
 
-bambu-studio-mcp has two front doors over one set of operations: nine MCP tools, served by `bambu-studio-mcp serve`, and the same operations as CLI commands. This page covers each one: what it takes, what it returns, what it reads and clicks in Bambu Studio, and when it refuses.
+bambu-studio-mcp has two front doors over one set of operations: ten MCP tools, served by `bambu-studio-mcp serve`, and the same operations as CLI commands. This page covers each one: what it takes, what it returns, what it reads and clicks in Bambu Studio, and when it refuses.
 
 | MCP tool                        | CLI command        | Changes anything?                                 |
 | ------------------------------- | ------------------ | ------------------------------------------------- |
@@ -13,6 +13,7 @@ bambu-studio-mcp has two front doors over one set of operations: nine MCP tools,
 | [`bambu_preview`](#preview)     | `preview`          | Switches tabs and opens the Send print job dialog |
 | [`bambu_send`](#send)           | `send --token <t>` | **Starts a print**                                |
 | [`bambu_cancel`](#cancel)       | `cancel`           | Closes the Send print job dialog                  |
+| [`bambu_close`](#close)         | `close`            | Closes a project's window, ending its instance    |
 
 Every tool that reads Bambu Studio takes a screenshot of its window first. If the window isn't shown whole (in Stage Manager's side strip, behind another app, or hidden), the tool brings it to the front before the screenshot. [How it works](how-it-works.md#reveal-before-every-screenshot) explains how.
 
@@ -36,6 +37,7 @@ bambu-studio-mcp <command> [options]
                             read it, and print a token.
   send --token <t>          Send the previewed job, after asking in a native dialog.
   cancel                    Close the Send print job dialog without sending.
+  close                     Close a project's window, which ends its Bambu Studio instance.
   help, version
 
   --pid <n> | --project <title>   which instance, when more than one is open.
@@ -43,7 +45,7 @@ bambu-studio-mcp <command> [options]
 
 ## Choosing an instance
 
-Bambu Studio runs one process per open project. `slice`, `status`, `snapshot`, `preview` and `cancel` act on one of them:
+Bambu Studio runs one process per open project. `slice`, `status`, `snapshot`, `preview`, `cancel` and `close` act on one of them:
 
 - with one instance running, that one;
 - otherwise the one you name, by `pid` (`--pid`) or by its project window's exact title (`--project`), both as `instances` lists them.
@@ -89,9 +91,11 @@ Every running Bambu Studio process and its windows. Read-only.
 Open a project and wait for its window.
 
 - **Takes:** the path of a `.3mf`. Give the MCP tool's `file` as an absolute path: the server's working directory isn't yours.
-- **Does:** `open -a /Applications/BambuStudio.app <file>`, then waits up to two minutes for a window titled with the file's name, less `.3mf`.
-- **Returns:** the instance's `pid` and that `window`.
-- **Refuses:** `NOT_FOUND` when the file doesn't exist; `TIMEOUT` when no such window appeared, often because Bambu Studio is asking something about the file.
+- **Does:** first looks for an instance that already shows a window titled with the file's name, less `.3mf`. If that instance started after the file last changed (its age from `ps`, the file's time from `stat`), it is used again and nothing opens. If it is older than the file, it shows an earlier version, so it is closed first, as `close` does. Otherwise, and after that close, `open -a /Applications/BambuStudio.app <file>`, then it waits up to two minutes for the window.
+- **Returns:** the instance's `pid`, that `window`, and `reused`: `true` when an open instance was used again.
+- **Refuses:** `NOT_FOUND` when the file doesn't exist; `TIMEOUT` when no such window appeared, often because Bambu Studio is asking something about the file; any of `close`'s refusals when an older instance of the project couldn't be closed.
+
+A window is matched by its title, so two files of the same name in different folders count as one project.
 
 ## slice
 
@@ -199,6 +203,17 @@ Close the Send print job dialog without sending.
 - **Returns:** `{ "closed": true }`, or `{ "closed": false, "reason": "not open" }`.
 
 It doesn't use up the token, but `send` refuses it with `STALE` while the dialog is closed. Run `preview` again.
+
+## close
+
+Close a project's window, which ends that Bambu Studio instance. Bambu Studio starts a process for every project it opens, and their windows stack at one spot, so close the ones you're done with.
+
+- **Takes:** an instance.
+- **Does:** refuses first if the instance has any window besides its project window, such as the Send print job dialog. Then it clicks the project window's own close button and waits up to 15 seconds for the instance to end (or to have no window left).
+- **Returns:** `pid`, `window` and `closed: true`.
+- **Refuses:** `WINDOWS` when another window of the instance is open, before clicking anything; `DIALOG` when a window opens on the way out, such as a question whether to save: that question is the person's, and the tool never answers it; `TIMEOUT` when the window stays, which may be a question shown inside it.
+
+Nothing on the printer changes: a print that is running goes on, and any other instance can read its status. A project opened and sliced but not changed in Bambu Studio closes without a question (seen with 02.09.02.62).
 
 ## What isn't here
 

@@ -60,6 +60,17 @@ export interface Located {
   window: WindowInfo;
 }
 
+/** An opened project: `reused` when an instance already showed it, opened after its file last changed. */
+export interface Opened extends Located {
+  reused: boolean;
+}
+
+export interface Closed {
+  pid: number;
+  window: string;
+  closed: true;
+}
+
 export interface Shot {
   pid: number;
   window: string;
@@ -113,13 +124,14 @@ export interface Doctor {
 export interface StudioLike {
   doctor(): Promise<Doctor>;
   instances(): Promise<Instance[]>;
-  open(file: string): Promise<Located>;
+  open(file: string): Promise<Opened>;
   slice(target?: Target): Promise<Shot>;
   status(target?: Target): Promise<StatusResult>;
   snapshot(target?: Target): Promise<SnapshotResult>;
   preview(target?: Target): Promise<Preview>;
   send(request: SendRequest): Promise<SendResult>;
   cancel(target?: Target): Promise<{ closed: boolean }>;
+  close(target?: Target): Promise<Closed>;
   base64(path: string): Promise<string>;
 }
 
@@ -144,6 +156,34 @@ function busyError(status: DeviceStatus): BsmError {
     what,
     "Nothing is sent while a print runs. Wait until it finishes (status), then preview again.",
   );
+}
+
+/** ps's elapsed time, "[[dd-]hh:]mm:ss", in milliseconds; null when it doesn't read as one. */
+function elapsedMs(etime: string): number | null {
+  const m = /^(?:(\d+)-)?(?:(\d+):)?(\d+):(\d+)$/.exec(etime.trim());
+  if (m === null) return null;
+  const [, days, hours, minutes, seconds] = m;
+  return (
+    (((Number(days ?? 0) * 24 + Number(hours ?? 0)) * 60 + Number(minutes)) * 60 + Number(seconds)) * 1000
+  );
+}
+
+/**
+ * A tab's label in the strip. Text recognition sometimes reads neighbouring tabs as one item, such as
+ * "• Preview Pà Device E Profect Calibratio" (found 2026-12-02): the label's box is then cut out of that
+ * item in proportion to where the word sits in its text. Tabs are wide, so that lands on the right one.
+ */
+function labelIn(items: readonly OcrItem[], name: string): OcrItem | undefined {
+  const whole = items.find((i) => clean(i.t).endsWith(name));
+  if (whole !== undefined) return whole;
+  for (const i of items) {
+    const t = clean(i.t);
+    const m = new RegExp(`(^|\\s)${name}(?=\\s|$)`).exec(t);
+    if (m === null) continue;
+    const start = m.index + (m[1] as string).length;
+    return { t: name, x: i.x + (i.w * start) / t.length, y: i.y, w: (i.w * name.length) / t.length, h: i.h };
+  }
+  return undefined;
 }
 
 function centre(rect: Rect, box: Box): { x: number; y: number } {
@@ -210,14 +250,24 @@ export class Studio implements StudioLike {
     return { pid: only.pid, window };
   }
 
-  async open(file: string, timeoutMs = 120_000): Promise<Located> {
+  async open(file: string, timeoutMs = 120_000): Promise<Opened> {
     if (!this.runner.exists(file)) throw new BsmError("NOT_FOUND", `no such file: ${file}`);
     const project = (file.split("/").pop() as string).replace(/\.3mf$/i, "");
+    // Bambu Studio starts a process for each project opened, and nothing closed them, so they piled up
+    // (found 2026-12-02). An instance that already shows this project is used again when it started after the
+    // file last changed. One older than the file shows an earlier version of it, so it is closed first.
+    const shown = (await this.instances()).find((i) => i.windows.some((w) => w.name === project));
+    if (shown !== undefined) {
+      if (await this.startedAfterChange(shown.pid, file)) {
+        return { ...(await this.locate({ pid: shown.pid, project })), reused: true };
+      }
+      await this.close({ pid: shown.pid, project });
+    }
     await this.runner.exec("open", ["-a", this.opts.studioApp, file]);
     const deadline = this.runner.now() + timeoutMs;
     for (;;) {
       const found = (await this.instances()).find((i) => i.windows.some((w) => w.name === project));
-      if (found !== undefined) return this.locate({ pid: found.pid, project });
+      if (found !== undefined) return { ...(await this.locate({ pid: found.pid, project })), reused: false };
       if (this.runner.now() >= deadline) {
         throw new BsmError(
           "TIMEOUT",
@@ -226,6 +276,66 @@ export class Studio implements StudioLike {
         );
       }
       await this.runner.sleep(this.opts.pollMs);
+    }
+  }
+
+  /**
+   * Whether a Bambu Studio process started after the file last changed, so that it loaded what is on disk now.
+   * A reading that can't be parsed counts as no: the project is then opened again.
+   */
+  private async startedAfterChange(pid: number, file: string): Promise<boolean> {
+    const changed = Number((await this.runner.exec("stat", ["-f", "%m", file])).trim()) * 1000;
+    const elapsed = elapsedMs(await this.runner.exec("ps", ["-o", "etime=", "-p", String(pid)]));
+    // ps counts whole seconds: allow two either way.
+    return elapsed !== null && Number.isFinite(changed) && this.runner.now() - elapsed - 2_000 > changed;
+  }
+
+  /** Before a keystroke or click in the project window: no other window of its instance may be open. */
+  private async alone(at: Located, then: string): Promise<void> {
+    const others = (await this.instances())
+      .find((i) => i.pid === at.pid)
+      ?.windows.map((w) => w.name)
+      .filter((name) => name !== at.window.name);
+    if (others !== undefined && others.length > 0) {
+      throw new BsmError(
+        "WINDOWS",
+        `expected only the window '${at.window.name}', found ${JSON.stringify([at.window.name, ...others])}`,
+        `Close the dialog (cancel closes the send dialog), then ${then} again.`,
+      );
+    }
+  }
+
+  /**
+   * Close a project: its window's own close button, which ends that Bambu Studio process. Nothing on the
+   * printer changes. A question on the way out, such as whether to save the project, is the person's: it is
+   * reported and never answered.
+   */
+  async close(target: Target = {}, timeoutMs = 15_000): Promise<Closed> {
+    const at = await this.locate(target);
+    const name = at.window.name;
+    await this.alone(at, "close");
+    await this.osa.call("close-window", [at.pid, name]);
+    const deadline = this.runner.now() + timeoutMs;
+    for (;;) {
+      await this.runner.sleep(this.opts.pollMs);
+      const still = (await this.instances()).find((i) => i.pid === at.pid);
+      if (still === undefined || still.windows.length === 0)
+        return { pid: at.pid, window: name, closed: true };
+      const asking = still.windows.map((w) => w.name).filter((n) => n !== name);
+      if (asking.length > 0) {
+        throw new BsmError(
+          "DIALOG",
+          `Bambu Studio asks something before closing "${name}": ${JSON.stringify(asking)}`,
+          "That question is the person's: ask them to answer it in Bambu Studio.",
+        );
+      }
+      if (this.runner.now() >= deadline) {
+        throw new BsmError(
+          "TIMEOUT",
+          `the window "${name}" did not close`,
+          "Bambu Studio may be asking something, such as whether to save the project: look at its window.",
+        );
+      }
     }
   }
 
@@ -279,17 +389,7 @@ export class Studio implements StudioLike {
     // ⌘R slices from the Prepare or Preview tab. The Device tab, where status, snapshot and preview leave the
     // window, has no Print plate button to wait for, so slicing from it timed out (found 2026-12-02). Unless
     // the strip shows Slice plate, the Prepare tab is shown first, and before that click any dialog refuses.
-    const others = (await this.instances())
-      .find((i) => i.pid === at.pid)
-      ?.windows.map((w) => w.name)
-      .filter((name) => name !== at.window.name);
-    if (others !== undefined && others.length > 0) {
-      throw new BsmError(
-        "WINDOWS",
-        `expected only the window '${at.window.name}', found ${JSON.stringify([at.window.name, ...others])}`,
-        "Close the dialog (cancel closes the send dialog), then slice again.",
-      );
-    }
+    await this.alone(at, "slice");
     const strip = await this.topStrip(at);
     if (!strip.items.some((i) => clean(i.t) === "Slice plate")) await this.showTab(at, "Prepare", strip);
     await this.osa.call("keystroke", [at.pid, at.window.name, "r", "command"]);
@@ -340,7 +440,7 @@ export class Studio implements StudioLike {
    * else is clicked. */
   private async showTab(at: Located, name: string, read?: { items: OcrItem[] }): Promise<void> {
     const strip = read ?? (await this.topStrip(at));
-    const tab = strip.items.find((i) => clean(i.t).endsWith(name));
+    const tab = labelIn(strip.items, name);
     if (tab === undefined) {
       throw new BsmError(
         "NOT_FOUND",
@@ -590,7 +690,9 @@ export class Studio implements StudioLike {
       warnings.push("Screen Recording is not allowed for this app: it cannot read Bambu Studio.");
     const instances = permissions.accessibility ? await this.instances() : [];
     if (instances.length > 1)
-      warnings.push("Several instances are open: pass pid or project to each command.");
+      warnings.push(
+        "Several instances are open: pass pid or project to each command, and close the projects you're done with (close).",
+      );
     return {
       macos,
       studio: { installed, version },

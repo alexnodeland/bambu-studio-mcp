@@ -53,6 +53,7 @@ describe("main", () => {
     [["snapshot"], "snapshot", { pid: undefined, project: undefined }],
     [["preview"], "preview", { pid: undefined, project: undefined }],
     [["cancel"], "cancel", { pid: undefined, project: undefined }],
+    [["close", "--pid", "11"], "close", { pid: 11, project: undefined }],
   ])("%j calls %s and prints JSON", async (argv, method, arg) => {
     const { d, out, studio } = deps();
     expect(await main(argv, d)).toBe(0);

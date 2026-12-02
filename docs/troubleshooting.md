@@ -33,11 +33,11 @@ Clicks are checked against where the window was when it was read. A window moved
 
 ### `WINDOWS` from `slice`
 
-`slice` clicks the Prepare tab and presses ⌘R only when the project's instance shows its project window alone. Close any dialog it has open: `cancel` closes the Send print job dialog. Then slice again.
+`slice` and `close` click only when the project's instance shows its project window alone. Close any dialog it has open: `cancel` closes the Send print job dialog. Then slice again.
 
 ## Several projects
 
-Bambu Studio runs one process per open project. With more than one open, the tools refuse with `AMBIGUOUS` until you name one. Run `instances`, then pass its `pid` (`--pid`) or its window title (`--project`) to each command. `open` names the instance it opened in its answer.
+Bambu Studio runs one process per open project. With more than one open, the tools refuse with `AMBIGUOUS` until you name one. Run `instances`, then pass its `pid` (`--pid`) or its window title (`--project`) to each command. `open` names the instance it opened in its answer. Close the projects you're done with (`close`): each is a process of its own, and their windows stack at one spot, where another app's window or a focus change can catch a click. `open` uses an instance that already shows the project instead of starting another.
 
 ## Language
 

@@ -21,6 +21,7 @@ describe("the MCP server", () => {
     const { tools } = await (await connect(new FakeStudio())).listTools();
     expect(tools.map((t) => t.name).sort()).toEqual([
       "bambu_cancel",
+      "bambu_close",
       "bambu_doctor",
       "bambu_instances",
       "bambu_open",
@@ -63,6 +64,7 @@ describe("the MCP server", () => {
     ["bambu_snapshot", {}, "snapshot", {}, true],
     ["bambu_preview", {}, "preview", {}, true],
     ["bambu_cancel", {}, "cancel", {}, false],
+    ["bambu_close", { pid: 11 }, "close", { pid: 11 }, false],
   ])("%s calls %s", async (tool, args, method, arg, image) => {
     const studio = new FakeStudio();
     const r = (await (await connect(studio)).callTool({ name: tool, arguments: args })) as Result;

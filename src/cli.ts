@@ -31,6 +31,7 @@ Usage: bambu-studio-mcp <command> [options]
        [--slot <A1> ...] [--material <PLA> ...]    what the dialog must show
        [--yes]                                      skip the native dialog
   cancel                    Close the Send print job dialog without sending.
+  close                     Close a project's window, which ends its Bambu Studio instance.
 
   --pid <n> | --project <title>   which instance, when more than one is open.
 
@@ -119,6 +120,7 @@ export async function main(argv: readonly string[], deps: CliDeps): Promise<numb
       case "snapshot":
       case "preview":
       case "cancel":
+      case "close":
         return print(await deps.studio[command](toTarget(parse(rest, TARGET).values)));
       case "send": {
         const { values } = parse(rest, SEND);
