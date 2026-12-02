@@ -24,8 +24,11 @@ Usage: bambu-studio-mcp <command> [options]
   slice                     Slice the plate (⌘R) and wait until it can be printed.
   status                    The printer's state from the Device tab.
   snapshot                  The printer camera's picture from the Device tab.
-  preview                   Refuse while a print runs; else open the Send print job dialog,
-                            read it, and print a token.
+  preview [--slot <A3> ...]  Refuse while a print runs; else open the Send print job dialog,
+                            read it, and print a token. With --slot (one per filament, in the
+                            dialog's order), refuse and close it unless it maps those slots.
+  slot-colour <slot>        The colour (and material) that makes Bambu Studio map a project
+                            filament to this AMS slot, from the Device tab's swatch.
   send --token <t>          Send the previewed job, after asking in a native dialog.
        [--printer <name>] [--plate <name>] [--job <name>]
        [--duration <3h37m>] [--grams <176.1>]
@@ -55,6 +58,7 @@ export interface CliDeps {
 
 const TARGET = { pid: { type: "string" }, project: { type: "string" } } as const;
 const HISTORY = { ...TARGET, query: { type: "string" }, limit: { type: "string" } } as const;
+const PREVIEW = { ...TARGET, slot: { type: "string", multiple: true } } as const;
 const FIND_PROJECT = { plate: { type: "string" }, folder: { type: "string", multiple: true } } as const;
 const SEND = {
   ...TARGET,
@@ -126,10 +130,19 @@ export async function main(argv: readonly string[], deps: CliDeps): Promise<numb
       case "slice":
       case "status":
       case "snapshot":
-      case "preview":
       case "cancel":
       case "close":
         return print(await deps.studio[command](toTarget(parse(rest, TARGET).values)));
+      case "preview": {
+        const { values } = parse(rest, PREVIEW);
+        return print(await deps.studio.preview(toTarget(values), { slots: values.slot }));
+      }
+      case "slot-colour": {
+        const { values, positionals } = parse(rest, TARGET);
+        const slot = positionals[0];
+        if (slot === undefined) throw usage('slot-colour needs a slot, such as "A3"');
+        return print(await deps.studio.slotColour(slot, toTarget(values)));
+      }
       case "history": {
         const { values } = parse(rest, HISTORY);
         const limit = values.limit === undefined ? undefined : Number(values.limit);

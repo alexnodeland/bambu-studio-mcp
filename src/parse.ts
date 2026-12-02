@@ -2,6 +2,7 @@ import { BsmError } from "./errors.js";
 import type { Rgb } from "./screen.js";
 import type {
   Ams,
+  AmsSlot,
   Box,
   DeviceStatus,
   Expect,
@@ -128,7 +129,12 @@ export function parseSendDialog(items: readonly OcrItem[]): SendDialog {
   const top = Math.min(...nozzleLabels.map((i) => i.y), 1);
   const end = items.find((i) => /^(Not satisfied|Timelapse)/.test(clean(i.t)))?.y ?? 1;
   const section = items.filter((i) => i.y > top && i.y < end);
-  const materials = section.filter((i) => MATERIAL.test(clean(i.t)));
+  // In the dialog's order: the main nozzle's filaments, then the auxiliary's, each row left to right. Text
+  // recognition gives its lines in an order of its own.
+  const side = (i: OcrItem) => (i.x < 0.5 ? 0 : 1);
+  const materials = section
+    .filter((i) => MATERIAL.test(clean(i.t)))
+    .sort((a, b) => side(a) - side(b) || (Math.abs(a.y - b.y) < 0.02 ? a.x - b.x : a.y - b.y));
   const slots = section.filter((i) => SLOT.test(clean(i.t)));
   const filaments: Filament[] = [];
   for (const m of materials) {
@@ -424,6 +430,31 @@ function sameList(have: readonly string[], want: readonly string[]): boolean {
 }
 
 /** Every expectation the dialog fails, as human-readable lines. Empty when it meets them all. */
+/** An AMS slot's name as the tools take it: "A1" to "D4", or "Ext"; any case. */
+export const SLOT_NAME = /^(?:[A-D][1-4]|Ext)$/i;
+
+/**
+ * Why the dialog doesn't map its filaments to these slots, one per filament in the dialog's order (the main
+ * nozzle's, then the auxiliary's, each left to right), naming both mappings; null when it does.
+ */
+export function slotMismatch(dialog: SendDialog, want: readonly string[]): string | null {
+  const have = dialog.filaments.map((f) => f.slot.toUpperCase());
+  const asked = want.map((s) => s.toUpperCase());
+  if (have.length === asked.length && have.every((s, k) => s === asked[k])) return null;
+  const shown =
+    dialog.filaments.map((f) => `${f.material} (${f.nozzle} nozzle) to ${f.slot}`).join(", ") ||
+    "no filament";
+  return `asked for ${want.join(", ")}, but the dialog maps ${shown}`;
+}
+
+/** The other slots of the same material whose colour is close to this one's, which colour matching could pick. */
+export function nearSlots(slots: readonly AmsSlot[], slot: AmsSlot): AmsSlot[] {
+  const rgb = (h: string) => [1, 3, 5].map((k) => Number.parseInt(h.slice(k, k + 2), 16)) as unknown as Rgb;
+  return slots.filter(
+    (s) => s !== slot && s.material === slot.material && distance(rgb(s.colour), rgb(slot.colour)) < 40,
+  );
+}
+
 export function unmet(dialog: SendDialog, expect: Expect): string[] {
   const out: string[] = [];
   for (const key of ["job", "printer", "plate"] as const) {

@@ -113,20 +113,21 @@ sequenceDiagram
 
 ## 🧰 The tools
 
-| MCP tool             | CLI                  | What it does                                                                                                            |
-| -------------------- | -------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| `bambu_doctor`       | `doctor`             | Versions, permissions, open instances and warnings. Read-only                                                           |
-| `bambu_instances`    | `instances`          | Running Bambu Studio instances (one per open project) and their windows. Read-only                                      |
-| `bambu_open`         | `open <file.3mf>`    | Opens a project and waits for its window, or uses an instance that already shows it                                     |
-| `bambu_slice`        | `slice`              | Slices the plate (⌘R) and waits until it can be printed. Returns a screenshot                                           |
-| `bambu_status`       | `status`             | The printer's state, job, progress, layer and finish time, and the AMS's slots, from the Device tab                     |
-| `bambu_snapshot`     | `snapshot`           | The printer camera's picture. It presses play when Bambu Studio has paused the live view                                |
-| `bambu_preview`      | `preview`            | Refuses while a print runs. Otherwise opens and reads the Send print job dialog, and returns a token. Sends nothing     |
-| `bambu_send`         | `send --token <t>`   | Sends the previewed job, after the checks and a person's yes                                                            |
-| `bambu_cancel`       | `cancel`             | Closes the Send print job dialog without sending                                                                        |
-| `bambu_close`        | `close`              | Closes a project's window, which ends its Bambu Studio instance. Stops at any question, such as whether to save         |
-| `bambu_history`      | `history`            | Every print on the Bambu account, from the Home tab's Print History, read exactly; `query` searches them                |
-| `bambu_find_project` | `find-project <job>` | A print's project file, to open and print again: from Bambu Studio's recent projects and your folders. Reads files only |
+| MCP tool             | CLI                  | What it does                                                                                                                                                              |
+| -------------------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `bambu_doctor`       | `doctor`             | Versions, permissions, open instances and warnings. Read-only                                                                                                             |
+| `bambu_instances`    | `instances`          | Running Bambu Studio instances (one per open project) and their windows. Read-only                                                                                        |
+| `bambu_open`         | `open <file.3mf>`    | Opens a project and waits for its window, or uses an instance that already shows it                                                                                       |
+| `bambu_slice`        | `slice`              | Slices the plate (⌘R) and waits until it can be printed. Returns a screenshot                                                                                             |
+| `bambu_status`       | `status`             | The printer's state, job, progress, layer and finish time, and the AMS's slots, from the Device tab                                                                       |
+| `bambu_snapshot`     | `snapshot`           | The printer camera's picture. It presses play when Bambu Studio has paused the live view                                                                                  |
+| `bambu_slot_colour`  | `slot-colour <slot>` | The colour to give a project filament so Bambu Studio maps it to that AMS slot, from the slot's swatch                                                                    |
+| `bambu_preview`      | `preview`            | Refuses while a print runs. Otherwise opens and reads the Send print job dialog, and returns a token. With `slots`, refuses unless it maps those AMS slots. Sends nothing |
+| `bambu_send`         | `send --token <t>`   | Sends the previewed job, after the checks and a person's yes                                                                                                              |
+| `bambu_cancel`       | `cancel`             | Closes the Send print job dialog without sending                                                                                                                          |
+| `bambu_close`        | `close`              | Closes a project's window, which ends its Bambu Studio instance. Stops at any question, such as whether to save                                                           |
+| `bambu_history`      | `history`            | Every print on the Bambu account, from the Home tab's Print History, read exactly; `query` searches them                                                                  |
+| `bambu_find_project` | `find-project <job>` | A print's project file, to open and print again: from Bambu Studio's recent projects and your folders. Reads files only                                                   |
 
 `bambu-studio-mcp serve` runs the MCP server over stdio. Answers are JSON, and screenshots come back as images over MCP, or as PNG paths from the CLI. With more than one project open, name one by `pid` or `project`. [Tools and commands](docs/tools.md) has every input, answer and refusal.
 
@@ -197,7 +198,7 @@ npx bambu-studio-mcp status
 | :-: | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 💯  | **100% coverage** of `src/`: every line, branch, function and statement, with Vitest. Everything that touches the Mac goes through one `Runner`, which the tests replace with fakes, so the whole suite runs on Linux |
 | 🔒  | **TypeScript strict**, with `noUncheckedIndexedAccess` and `exactOptionalPropertyTypes`; **Biome** for lint and formatting; **knip** for unused files, exports and dependencies                                       |
-| 💨  | **A smoke test** starts the built server over stdio, as a client would, and lists its twelve tools; **publint** and a dry-run pack check what npm would get                                                           |
+| 💨  | **A smoke test** starts the built server over stdio, as a client would, and lists its thirteen tools; **publint** and a dry-run pack check what npm would get                                                         |
 | 🍎  | **The JXA scripts are compiled on macOS** in CI, the only place `osacompile` exists, and `make live` runs the read-only ones against a real Bambu Studio                                                              |
 | 🧾  | **Fixtures are recognized text**, never screenshots, with names replaced. The git hooks refuse images in `test/fixtures/` and run gitleaks                                                                            |
 | 🛡️  | **CodeQL** on every pull request, every push to `main` and every week; **OpenSSF Scorecard** every week; workflows with no default permissions, and actions pinned to commit digests                                  |

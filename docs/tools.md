@@ -1,6 +1,6 @@
 # Tools and commands
 
-bambu-studio-mcp has two front doors over one set of operations: twelve MCP tools, served by `bambu-studio-mcp serve`, and the same operations as CLI commands. This page covers each one: what it takes, what it returns, what it reads and clicks in Bambu Studio, and when it refuses.
+bambu-studio-mcp has two front doors over one set of operations: thirteen MCP tools, served by `bambu-studio-mcp serve`, and the same operations as CLI commands. This page covers each one: what it takes, what it returns, what it reads and clicks in Bambu Studio, and when it refuses.
 
 | MCP tool                              | CLI command          | Changes anything?                                 |
 | ------------------------------------- | -------------------- | ------------------------------------------------- |
@@ -10,6 +10,7 @@ bambu-studio-mcp has two front doors over one set of operations: twelve MCP tool
 | [`bambu_slice`](#slice)               | `slice`              | Presses ⌘R in Bambu Studio                        |
 | [`bambu_status`](#status)             | `status`             | May click the Device tab's label                  |
 | [`bambu_snapshot`](#snapshot)         | `snapshot`           | May click the camera's play button                |
+| [`bambu_slot_colour`](#slot-colour)   | `slot-colour <slot>` | May click the Device tab's label                  |
 | [`bambu_preview`](#preview)           | `preview`            | Switches tabs and opens the Send print job dialog |
 | [`bambu_send`](#send)                 | `send --token <t>`   | **Starts a print**                                |
 | [`bambu_cancel`](#cancel)             | `cancel`             | Closes the Send print job dialog                  |
@@ -35,8 +36,11 @@ bambu-studio-mcp <command> [options]
   slice                     Slice the plate (⌘R) and wait until it can be printed.
   status                    The printer's state from the Device tab.
   snapshot                  The printer camera's picture from the Device tab.
-  preview                   Refuse while a print runs; else open the Send print job dialog,
-                            read it, and print a token.
+  preview [--slot <A3> ...]  Refuse while a print runs; else open the Send print job dialog,
+                            read it, and print a token. With --slot (one per filament, in the
+                            dialog's order), refuse and close it unless it maps those slots.
+  slot-colour <slot>        The colour (and material) that makes Bambu Studio map a project
+                            filament to this AMS slot, from the Device tab's swatch.
   send --token <t>          Send the previewed job, after asking in a native dialog.
   cancel                    Close the Send print job dialog without sending.
   close                     Close a project's window, which ends its Bambu Studio instance.
@@ -52,7 +56,7 @@ bambu-studio-mcp <command> [options]
 
 ## Choosing an instance
 
-Bambu Studio runs one process per open project. `slice`, `status`, `snapshot`, `preview`, `cancel`, `close` and `history` act on one of them:
+Bambu Studio runs one process per open project. `slice`, `status`, `snapshot`, `slot-colour`, `preview`, `cancel`, `close` and `history` act on one of them:
 
 - with one instance running, that one;
 - otherwise the one you name, by `pid` (`--pid`) or by its project window's exact title (`--project`), both as `instances` lists them.
@@ -174,13 +178,14 @@ The picture can still be an older still after the click, and a still can be hour
 
 Check that the printer is free, then open and read the Send print job dialog. Sends nothing.
 
-- **Takes:** an instance.
+- **Takes:** an instance, and optionally `slots` (CLI: `--slot A3`, once per filament): the AMS slot each filament must come from, in the dialog's order, the main nozzle's chips left to right, then the auxiliary's. Any case.
 - **Does, in order:**
   1. Closes a Send print job dialog that's already open, with its own close button (closing it sends nothing), because it would cover the Device tab.
   2. Reads the Device tab, as `status` does. If the printer is printing, preparing or paused, or its state can't be read, it stops here with `PRINTER_BUSY`: nothing is opened and no token exists.
   3. Looks for the enabled Print plate button. If it can't find one (the Device tab, which step 2 may have shown, has none), it clicks the Preview tab's label and looks again.
   4. Clicks the Print plate button and waits up to 15 seconds for the Send print job dialog.
-  5. Reads the dialog, and saves what it read with a new token, for `send`.
+  5. Reads the dialog. With `slots`, it compares them with the dialog's, in order; if they differ, it closes the dialog and refuses with `MISMATCH`, naming both: "slots: asked for A2, but the dialog maps PLA (main nozzle) to A3". No token exists then, so nothing can be sent to the wrong spool.
+  6. Saves what it read with a new token, for `send`.
 - **Returns:** `token`, `pid`, `image` (the dialog) and `dialog`:
 
   | Field                 | What it is                                                                                                                                                                      |
@@ -195,9 +200,31 @@ Check that the printer is free, then open and read the Send print job dialog. Se
   | `messages`            | Everything the dialog says between its print options and its Send button, such as its orange notes, each note whole. `send` doesn't refuse on these: `notices` are the problems |
   | `send`                | Where the Send button is, in the dialog's own box, or `null`                                                                                                                    |
 
-- **Refuses:** `PRINTER_BUSY`; `NOT_READY` when the Print plate button isn't enabled (slice first); `TIMEOUT` when the dialog didn't open; `DIALOG` when what opened isn't the Send print job dialog.
+- **Refuses:** `USAGE` when `slots` is empty or names something that isn't a slot, before anything is read or clicked; `PRINTER_BUSY`; `NOT_READY` when the Print plate button isn't enabled (slice first); `TIMEOUT` when the dialog didn't open; `DIALOG` when what opened isn't the Send print job dialog; `MISMATCH` when it doesn't map the filaments to `slots`.
 
 The token is good for ten minutes, for one send.
+
+`slots` can't change the dialog's mapping, only check it. Bambu Studio maps each project filament to the loaded AMS slot of its material nearest in colour, so the way to pick a slot is the project's filament colour: [`slot-colour`](#slot-colour) gives it. The mapping of more than one filament, and the order of their chips, haven't been tried with a real dialog yet: one filament has.
+
+## slot-colour
+
+The colour to give a project filament so that Bambu Studio maps it to an AMS slot. Bambu Studio matches each filament to the loaded slot of its material nearest in colour, so two close spools, such as a white and a marble PLA, need the slot's exact colour.
+
+- **Takes:** an instance, and the `slot` (`A1` to `D4`, or `Ext`; any case).
+- **Does:** reads the Device tab and its AMS panel as `status` does, and takes that slot's colour, sampled from its swatch.
+- **Returns:**
+
+  | Field              | What it is                                                                                                              |
+  | ------------------ | ----------------------------------------------------------------------------------------------------------------------- |
+  | `pid`              | The instance                                                                                                            |
+  | `slot`, `material` | The slot, and its material as written on it                                                                             |
+  | `colour`           | Its colour, such as `#F8F5F3`: give the project filament this colour, and this material                                 |
+  | `near`             | Other slots of the same material close in colour (within 40 in RGB), which the matching could pick if the colour is off |
+  | `note`             | What to do with it, in words                                                                                            |
+
+- **Refuses:** `USAGE` when `slot` isn't a slot name, before anything is read; `NOT_FOUND` when the Device tab shows no AMS panel, or the panel shows no such slot (a slot whose material isn't written on it can't be read). The message lists the slots it read.
+
+Then slice with that colour (the fabrication plugin's `slice.sh` takes it as `COLOUR`), and `preview` with `slots: ["A3"]` to check the dialog's mapping before any send. Whether the sampled colour wins Bambu Studio's matching hasn't been proven on a real send yet. It is the swatch's colour as drawn, in sRGB, so it should match the slot's own colour closely. A transparent filament's checkerboard reads as light grey.
 
 ## send
 

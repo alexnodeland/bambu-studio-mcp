@@ -30,6 +30,7 @@ describe("the MCP server", () => {
       "bambu_preview",
       "bambu_send",
       "bambu_slice",
+      "bambu_slot_colour",
       "bambu_snapshot",
       "bambu_status",
     ]);
@@ -39,8 +40,8 @@ describe("the MCP server", () => {
     for (const name of ["bambu_doctor", "bambu_instances", "bambu_find_project"]) {
       expect(tools.find((t) => t.name === name)?.annotations?.readOnlyHint).toBe(true);
     }
-    // status and snapshot may click the Device tab (and the camera's play button): not read-only.
-    for (const name of ["bambu_status", "bambu_snapshot"]) {
+    // status, snapshot and slot_colour may click the Device tab (and the camera's play button): not read-only.
+    for (const name of ["bambu_status", "bambu_snapshot", "bambu_slot_colour"]) {
       expect(tools.find((t) => t.name === name)?.annotations?.readOnlyHint).toBe(false);
     }
   });
@@ -65,7 +66,27 @@ describe("the MCP server", () => {
     ["bambu_slice", { pid: 11 }, "slice", { pid: 11 }, true],
     ["bambu_status", { project: "plate" }, "status", { project: "plate" }, true],
     ["bambu_snapshot", {}, "snapshot", {}, true],
-    ["bambu_preview", {}, "preview", {}, true],
+    [
+      "bambu_preview",
+      {},
+      "preview",
+      { target: { pid: undefined, project: undefined }, options: { slots: undefined } },
+      true,
+    ],
+    [
+      "bambu_preview",
+      { pid: 11, slots: ["A3"] },
+      "preview",
+      { target: { pid: 11, project: undefined }, options: { slots: ["A3"] } },
+      true,
+    ],
+    [
+      "bambu_slot_colour",
+      { slot: "A3" },
+      "slotColour",
+      { slot: "A3", target: { pid: undefined, project: undefined } },
+      false,
+    ],
     ["bambu_cancel", {}, "cancel", {}, false],
     ["bambu_close", { pid: 11 }, "close", { pid: 11 }, false],
     [

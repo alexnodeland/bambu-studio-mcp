@@ -10,10 +10,12 @@ import {
   diffDialogs,
   isPending,
   isReady,
+  nearSlots,
   parseDevice,
   parseHistory,
   parseSendDialog,
   readAms,
+  slotMismatch,
   toSeconds,
   unmet,
 } from "../src/parse.js";
@@ -710,5 +712,58 @@ describe("a pause", () => {
       i.t === "gridfinity-tray-6x5-x1" && i.y > 0.5 ? { ...i, t: "pause-test" } : i,
     );
     expect(parseDevice(items)).toMatchObject({ state: "printing", job: "pause-test", pauseReason: null });
+  });
+});
+
+describe("slots asked of the dialog", () => {
+  const a3 = parseSendDialog(fixture("send-dialog-a3"));
+
+  test("match the dialog's, in any case", () => {
+    expect(slotMismatch(a3, ["A3"])).toBeNull();
+    expect(slotMismatch(a3, ["a3"])).toBeNull();
+  });
+
+  test("name both mappings when they differ", () => {
+    expect(slotMismatch(a3, ["A2"])).toBe("asked for A2, but the dialog maps PLA (main nozzle) to A3");
+    expect(slotMismatch(a3, ["A3", "A4"])).toBe(
+      "asked for A3, A4, but the dialog maps PLA (main nozzle) to A3",
+    );
+    expect(slotMismatch({ ...a3, filaments: [] }, ["A3"])).toBe(
+      "asked for A3, but the dialog maps no filament",
+    );
+  });
+
+  test("are compared in the dialog's order: the main nozzle's left to right, then the auxiliary's", () => {
+    // Edited: three chips, read by text recognition in an order of its own.
+    const d = parseSendDialog([
+      item("Send print job", 0.1, 0.01),
+      item("Main Nozzle", 0.04, 0.43),
+      item("Auxiliary Nozzle", 0.55, 0.43),
+      item("PETG", 0.6, 0.49),
+      item("Ext", 0.6, 0.52),
+      item("PLA", 0.2, 0.489),
+      item("A1", 0.2, 0.52),
+      item("PETG", 0.07, 0.57),
+      item("A4", 0.07, 0.6),
+      item("PLA", 0.07, 0.49),
+      item("A3", 0.07, 0.521),
+      item("Timelapse", 0.02, 0.68),
+    ]);
+    expect(d.filaments.map((f) => f.slot)).toEqual(["A3", "A1", "A4", "Ext"]);
+    expect(slotMismatch(d, ["A3", "A1", "A4", "Ext"])).toBeNull();
+    expect(slotMismatch(d, ["A1", "A3", "A4", "Ext"])).not.toBeNull();
+  });
+});
+
+describe("nearSlots", () => {
+  const slots = [
+    { slot: "A1", material: "PLA", colour: "#000000" },
+    { slot: "A2", material: "PLA", colour: "#FFFFFF" },
+    { slot: "A3", material: "PLA", colour: "#F8F5F3" },
+    { slot: "A4", material: "PETG", colour: "#EFF0EF" },
+  ];
+  test("are the same material's slots close in colour", () => {
+    expect(nearSlots(slots, slots[2] as (typeof slots)[number]).map((s) => s.slot)).toEqual(["A2"]);
+    expect(nearSlots(slots, slots[0] as (typeof slots)[number])).toEqual([]);
   });
 });

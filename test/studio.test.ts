@@ -502,6 +502,88 @@ async function previewed(s: Setup = {}, dialogItems: OcrItem[] = fixture("send-d
   return { ...t, preview };
 }
 
+describe("preview with slots", () => {
+  test("goes on when the dialog maps the slots asked", async () => {
+    const t = setup({
+      osa: { ...sendOsa, "close-window": { closed: true } },
+      instances: [instance(11, PROJECT, DIALOG)],
+    });
+    freePreview(t.screen, fixture("send-dialog-a3"));
+    const p = await t.studio.preview({}, { slots: ["a3"] });
+    expect(p.dialog.filaments).toEqual([{ nozzle: "main", material: "PLA", slot: "A3" }]);
+    expect(t.runner.files.has(`/state/preview-${p.token}.json`)).toBe(true);
+  });
+
+  test("refuses, closes the dialog and keeps no token when it maps another spool", async () => {
+    // The real dialog of 2026-12-02 maps PLA to A3; asked for A2.
+    const t = setup({ osa: { ...sendOsa, "close-window": { closed: true } } });
+    freePreview(t.screen, fixture("send-dialog-a3"));
+    await expect(t.studio.preview({}, { slots: ["A2"] })).rejects.toMatchObject({
+      code: "MISMATCH",
+      message: "slots: asked for A2, but the dialog maps PLA (main nozzle) to A3",
+      hint: expect.stringContaining("slot-colour"),
+    });
+    expect(t.osa.named("close-window")).toEqual([[11, "Send print job"]]);
+    expect([...t.runner.files.keys()].filter((k) => k.includes("preview-"))).toEqual([]);
+  });
+
+  test.each([[[]], [["Z9"]], [["A3", "A5"]]])("refuses slots %j before touching anything", async (slots) => {
+    const { studio, osa } = setup({ osa: sendOsa });
+    await expect(studio.preview({}, { slots })).rejects.toMatchObject({ code: "USAGE" });
+    expect(osa.calls).toEqual([]);
+  });
+});
+
+describe("slotColour", () => {
+  function amsSetup(colours = AMS_COLOURS, ams: OcrItem[] = fixture("device-ams-a3")) {
+    const t = setup();
+    t.screen.ocrQueue.push(fixture("device-printing-a3"), ams);
+    t.screen.coloursQueue.push([...colours, ...STRIP.pause]);
+    return t;
+  }
+
+  test("gives a slot's swatch colour, and names the slots close to it", async () => {
+    const r = await amsSetup().studio.slotColour("a3");
+    expect(r).toEqual({
+      pid: 11,
+      slot: "A3",
+      material: "PLA",
+      colour: "#F8F5F3",
+      near: [{ slot: "A2", material: "PLA", colour: "#FFFFFF" }],
+      note: 'Give the project filament the colour #F8F5F3 and the material PLA so Bambu Studio maps it to A3, slice again, and check with preview\'s slots ["A3"]. A2 (#FFFFFF) is close in colour: the exact colour matters.',
+    });
+  });
+
+  test("says nothing of close slots when there are none, and names several", async () => {
+    expect((await amsSetup().studio.slotColour("A1")).note).not.toContain("close in colour");
+    const pale = AMS_COLOURS.map((c, k) => (k === 0 ? ([250, 250, 250] as const) : c));
+    expect((await amsSetup(pale).studio.slotColour("A3")).note).toContain(
+      "A1 (#FAFAFA), A2 (#FFFFFF) are close",
+    );
+  });
+
+  test("refuses a name that isn't a slot, before reading anything", async () => {
+    const t = setup();
+    await expect(t.studio.slotColour("Z9")).rejects.toMatchObject({ code: "USAGE" });
+    expect(t.osa.calls).toEqual([]);
+  });
+
+  test("refuses a slot the panel doesn't show, or no panel", async () => {
+    await expect(amsSetup().studio.slotColour("B1")).rejects.toMatchObject({
+      code: "NOT_FOUND",
+      message: "the Device tab shows no slot B1: it reads the slots A1, A2, A3, A4, Ext",
+    });
+    await expect(amsSetup([], []).studio.slotColour("A1")).rejects.toMatchObject({
+      message: "the Device tab shows no slot A1: it reads the slots none",
+    });
+    const t = setup();
+    t.screen.ocrQueue.push([item("Camera", 0.13, 0.07)]);
+    await expect(t.studio.slotColour("A1")).rejects.toMatchObject({
+      message: "the Device tab shows no slot A1: it reads no AMS panel",
+    });
+  });
+});
+
 describe("preview", () => {
   test("checks the printer is free, opens the dialog by clicking Print plate, and keeps it for send", async () => {
     const { studio, osa, screen, runner } = setup({ osa: sendOsa });
