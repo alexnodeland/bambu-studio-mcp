@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security vulnerability
+    url: https://github.com/alexnodeland/bambu-studio-mcp/security/advisories/new
+    about: Report security issues privately, not as public issues.
+  - name: Troubleshooting
+    url: https://github.com/alexnodeland/bambu-studio-mcp/blob/main/docs/troubleshooting.md
+    about: Permissions, hidden windows, several projects, language, the camera, and projects sliced elsewhere.
