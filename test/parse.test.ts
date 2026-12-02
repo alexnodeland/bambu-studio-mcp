@@ -17,6 +17,7 @@ import {
   toSeconds,
   unmet,
 } from "../src/parse.js";
+import type { Rgb } from "../src/screen.js";
 import type { Box, OcrItem, SendDialog, WebItem } from "../src/types.js";
 import { AMS_COLOURS, CAPTURE, fixture, item, STRIP } from "./helpers.js";
 
@@ -655,6 +656,30 @@ describe("the print controls", () => {
       ]),
     ).toBeNull();
     expect(controlsShown([[90, 60, 200]])).toBeNull();
+  });
+
+  test("say nothing over the progress bar's green fill when the time left wasn't read", () => {
+    // Edited from the real reading: without "-6h43min", the bar's end is taken from the layer's line, and the
+    // boxes start on the bar (0.479), never reaching the stop square (0.573).
+    const items = fixture("device-printing-a3").filter((i) => i.t !== "-6h43min");
+    const strip = controlStrip(items, CAPTURE) as Box[];
+    expect(strip[0]?.x).toBeLessThan(0.51);
+    expect((strip.at(-1)?.x ?? 1) + (strip.at(-1)?.w ?? 0)).toBeLessThan(0.5734);
+    // Late in a print, the bar is filled green (#00AE42) up to its end at 0.51; then the panel, then pause.
+    const late = strip.map(
+      (b): Rgb =>
+        b.x + b.w <= 0.51 ? [0, 174, 66] : b.x > 0.555 && b.x < 0.561 ? [141, 94, 62] : [59, 59, 64],
+    );
+    expect(late.some((c) => c[1] === 174)).toBe(true);
+    expect(controlsShown(late)).toBeNull();
+  });
+
+  test("count only the control just left of the stop square", () => {
+    const green: Rgb = [0, 174, 66];
+    const grey: Rgb = [59, 59, 64];
+    const red: Rgb = [205, 71, 52];
+    expect(controlsShown([green, ...Array<Rgb>(9).fill(grey), red])).toBeNull();
+    expect(controlsShown([green, grey, red])).toBe("resume");
   });
 });
 

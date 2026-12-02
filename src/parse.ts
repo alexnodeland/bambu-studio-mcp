@@ -532,12 +532,24 @@ export function controlStrip(items: readonly OcrItem[], size: Size): Box[] | nul
   }));
 }
 
-/** Which control the strip shows: "pause" (orange) while a print runs, "resume" (green) while it is paused. */
+/**
+ * Which control the strip shows: "pause" (orange) while a print runs, "resume" (green) while it is paused. Only
+ * the few boxes just left of the red stop square count: when the time left isn't read, the strip starts earlier,
+ * on the progress bar, whose filled part is green too; the stop square isn't in reach then, and nothing is said.
+ */
 export function controlsShown(colours: readonly Rgb[]): "pause" | "resume" | null {
-  const vivid = colours.map(hsv).filter((c) => c.sat > 0.25 && c.max >= 90);
-  if (vivid.some((c) => c.hue >= 15 && c.hue < 45)) return "pause";
-  if (vivid.some((c) => c.hue >= 90 && c.hue < 170)) return "resume";
-  return null;
+  const kinds = colours.map((c) => {
+    const { hue, sat, max } = hsv(c);
+    if (sat <= 0.25 || max < 90) return null;
+    if (hue < 15 || hue >= 345) return "red";
+    if (hue < 45) return "orange";
+    return hue >= 90 && hue < 170 ? "green" : null;
+  });
+  const stop = kinds.indexOf("red");
+  // Pause or resume sits about 30 points left of the stop square: within eight boxes of 6 points.
+  const before = stop < 0 ? [] : kinds.slice(Math.max(0, stop - 8), stop);
+  if (before.includes("orange")) return "pause";
+  return before.includes("green") ? "resume" : null;
 }
 
 /**
