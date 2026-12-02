@@ -3,7 +3,8 @@
 A CLI and MCP server that drives Bambu Studio on macOS through its own window: keyboard shortcuts,
 screenshots read by macOS's Vision text recognition, and clicks at points it has just read. It runs
 `osascript` (JavaScript for Automation, and AppleScript for the confirmation dialog), `screencapture`,
-`sips` and `open`, and, for `doctor`, `sw_vers` and `defaults`. Nothing else.
+`sips` and `open`; for `doctor`, `sw_vers` and `defaults`; for `open`, `stat` and `ps`; and for `find-project`, which
+reads files only, `find` and `stat`. Nothing else.
 
 ## Map
 
@@ -15,6 +16,7 @@ screenshots read by macOS's Vision text recognition, and clicks at points it has
 | `src/screen.ts`                          | Capture, text recognition, colour, crop.                                                                                                                                                                  |
 | `src/parse.ts`                           | Reading Bambu Studio from recognized text: the Send dialog, the Device tab. Pure.                                                                                                                         |
 | `src/studio.ts`                          | The operations and the send contract. `TESTED` holds the versions it was tested on.                                                                                                                       |
+| `src/projects.ts`                        | `find-project`: a print's project file from Bambu Studio's recent projects (`BambuStudio.conf`, read only) and a search of folders. Files only, never the window.                                         |
 | `src/confirm.ts`                         | The native "Send?" dialog.                                                                                                                                                                                |
 | `src/mcp.ts`, `src/cli.ts`, `src/bin.ts` | The two front doors and the process entry.                                                                                                                                                                |
 | `test/`                                  | Vitest, with fakes for the runner, the scripts and the screen. `test/fixtures/` holds recognized text of real captures, with names replaced.                                                              |

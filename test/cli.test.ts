@@ -1,3 +1,4 @@
+import { resolve } from "node:path";
 import { describe, expect, test, vi } from "vitest";
 import { ALLOW_UNCONFIRMED_ENV, type CliDeps, CONFIRM_ENV, defaultDeps, HELP, main } from "../src/cli.js";
 import { BsmError } from "../src/errors.js";
@@ -64,6 +65,23 @@ describe("main", () => {
       "history",
       { target: { pid: 11, project: undefined }, query: { query: undefined, limit: undefined } },
     ],
+    [["find-project", "storage-bin-x2"], "findProject", { job: "storage-bin-x2" }],
+    [
+      [
+        "find-project",
+        "Desk",
+        "Cable",
+        "Clip",
+        "--plate",
+        "Plate 2 - Small",
+        "--folder",
+        "~/p",
+        "--folder",
+        "rel",
+      ],
+      "findProject",
+      { job: "Desk Cable Clip", plate: "Plate 2 - Small", folders: ["~/p", resolve("rel")] },
+    ],
   ])("%j calls %s and prints JSON", async (argv, method, arg) => {
     const { d, out, studio } = deps();
     expect(await main(argv, d)).toBe(0);
@@ -124,6 +142,8 @@ describe("main", () => {
     [["frobnicate"], 'unknown command "frobnicate"'],
     [["history", "--limit", "0"], "history --limit needs a whole number above 0"],
     [["history", "--limit", "two"], "history --limit needs a whole number above 0"],
+    [["find-project"], "find-project needs the print's job name"],
+    [["find-project", " "], "find-project needs the print's job name"],
   ])("%j is a usage error", async (argv, message) => {
     const { d, err } = deps();
     expect(await main(argv, d)).toBe(2);

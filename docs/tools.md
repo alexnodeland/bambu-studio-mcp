@@ -1,20 +1,21 @@
 # Tools and commands
 
-bambu-studio-mcp has two front doors over one set of operations: eleven MCP tools, served by `bambu-studio-mcp serve`, and the same operations as CLI commands. This page covers each one: what it takes, what it returns, what it reads and clicks in Bambu Studio, and when it refuses.
+bambu-studio-mcp has two front doors over one set of operations: twelve MCP tools, served by `bambu-studio-mcp serve`, and the same operations as CLI commands. This page covers each one: what it takes, what it returns, what it reads and clicks in Bambu Studio, and when it refuses.
 
-| MCP tool                        | CLI command        | Changes anything?                                 |
-| ------------------------------- | ------------------ | ------------------------------------------------- |
-| [`bambu_doctor`](#doctor)       | `doctor`           | No                                                |
-| [`bambu_instances`](#instances) | `instances`        | No                                                |
-| [`bambu_open`](#open)           | `open <file.3mf>`  | Opens a project in Bambu Studio                   |
-| [`bambu_slice`](#slice)         | `slice`            | Presses ⌘R in Bambu Studio                        |
-| [`bambu_status`](#status)       | `status`           | May click the Device tab's label                  |
-| [`bambu_snapshot`](#snapshot)   | `snapshot`         | May click the camera's play button                |
-| [`bambu_preview`](#preview)     | `preview`          | Switches tabs and opens the Send print job dialog |
-| [`bambu_send`](#send)           | `send --token <t>` | **Starts a print**                                |
-| [`bambu_cancel`](#cancel)       | `cancel`           | Closes the Send print job dialog                  |
-| [`bambu_close`](#close)         | `close`            | Closes a project's window, ending its instance    |
-| [`bambu_history`](#history)     | `history`          | Clicks the Home tab and its Print History         |
+| MCP tool                              | CLI command          | Changes anything?                                 |
+| ------------------------------------- | -------------------- | ------------------------------------------------- |
+| [`bambu_doctor`](#doctor)             | `doctor`             | No                                                |
+| [`bambu_instances`](#instances)       | `instances`          | No                                                |
+| [`bambu_open`](#open)                 | `open <file.3mf>`    | Opens a project in Bambu Studio                   |
+| [`bambu_slice`](#slice)               | `slice`              | Presses ⌘R in Bambu Studio                        |
+| [`bambu_status`](#status)             | `status`             | May click the Device tab's label                  |
+| [`bambu_snapshot`](#snapshot)         | `snapshot`           | May click the camera's play button                |
+| [`bambu_preview`](#preview)           | `preview`            | Switches tabs and opens the Send print job dialog |
+| [`bambu_send`](#send)                 | `send --token <t>`   | **Starts a print**                                |
+| [`bambu_cancel`](#cancel)             | `cancel`             | Closes the Send print job dialog                  |
+| [`bambu_close`](#close)               | `close`              | Closes a project's window, ending its instance    |
+| [`bambu_history`](#history)           | `history`            | Clicks the Home tab and its Print History         |
+| [`bambu_find_project`](#find-project) | `find-project <job>` | No: reads files only, never Bambu Studio's window |
 
 Every tool that reads Bambu Studio takes a screenshot of its window first. If the window isn't shown whole (in Stage Manager's side strip, behind another app, or hidden), the tool brings it to the front before the screenshot. [How it works](how-it-works.md#reveal-before-every-screenshot) explains how.
 
@@ -41,6 +42,9 @@ bambu-studio-mcp <command> [options]
   close                     Close a project's window, which ends its Bambu Studio instance.
   history [--query <words>] [--limit <n>]
                             Bambu Studio's Print History, from its Home tab: every print, searchable.
+  find-project <job> [--plate <plate>] [--folder <dir> ...]
+                            A print's project file, by its job name, from Bambu Studio's recent
+                            projects and the folders. Reads files only; open the one you choose.
   help, version
 
   --pid <n> | --project <title>   which instance, when more than one is open.
@@ -53,7 +57,7 @@ Bambu Studio runs one process per open project. `slice`, `status`, `snapshot`, `
 - with one instance running, that one;
 - otherwise the one you name, by `pid` (`--pid`) or by its project window's exact title (`--project`), both as `instances` lists them.
 
-With none running they refuse with `NO_INSTANCE`, and with several and no choice, with `AMBIGUOUS`. `send` needs no choice: its token names the instance.
+With none running they refuse with `NO_INSTANCE`, and with several and no choice, with `AMBIGUOUS`. `send` needs no choice: its token names the instance. `find-project` needs no instance at all: it reads files only.
 
 ## doctor
 
@@ -239,7 +243,57 @@ Every print on the Bambu account, from Bambu Studio's Print History, and a searc
   A query's words are looked for in the title, plate, printer, start, print time, result, and `own` or `makerworld`: `gridfinity success`, `2026-12-01`, `makerworld canceled`.
 - **Refuses:** `WINDOWS` when another window of the instance is open; `NOT_FOUND` when the Prepare tab isn't found beside the house icon, when the Home tab doesn't show, or when its menu has no Print History (Bambu Studio shows it when it is logged in to a Bambu account and Preferences has print history on); `TIMEOUT` when the page lists nothing in 20 seconds.
 
-It leaves the window on the Home tab; `status` and the others go back to the tab they need. Nothing on the printer changes. A print's own page (opened by clicking its card) has more, such as the build plate and the filaments with their grams and AMS slots; reading it isn't a tool yet. Its **Open Model** button, on MakerWorld prints, did nothing in Bambu Studio 02.09.02.62.
+It leaves the window on the Home tab; `status` and the others go back to the tab they need. Nothing on the printer changes. A print's own page (opened by clicking its card) has more, such as the build plate and the filaments with their grams and AMS slots; reading it isn't a tool yet. Its **Open Model** button, on MakerWorld prints, did nothing in Bambu Studio 02.09.02.62. To print one again, find its project file with [`find-project`](#find-project).
+
+## find-project
+
+The project file (`.3mf`) of a print from `history`, so it can be opened again (`open`) and sliced, previewed and sent the usual way. It reads files only: Bambu Studio's window isn't touched, and neither is the printer, whose storage page has Delete, Print and Download buttons this never reaches.
+
+- **Takes:** `job`, the print's job name: its `title` in `history`. Optionally `plate`, its `plate` in `history` (`Plate 2 - 1x2`), and `folders`, absolute folders to search (`~` counts as your home folder). The CLI takes the job as its words (`find-project Desk Cable Clip`), `--plate`, and `--folder` once for each folder, relative to where it runs.
+- **Does:**
+  1. Reads Bambu Studio's recent projects from its settings file, `~/Library/Application Support/BambuStudio/BambuStudio.conf`: a JSON file whose `recent_projects` section holds the paths, `"001"` the newest. It only reads the file, and goes on without it when it's missing or can't be read.
+  2. Searches folders for `.3mf` files, up to four levels down, skipping hidden folders and `node_modules`: the `folders` given; else those in `BAMBU_STUDIO_MCP_PROJECT_DIRS` ([Configuration](configuration.md#environment-variables)); else the folders that hold the recent projects, and Bambu Studio's last-opened folder, never your home folder or `/` themselves. It lists every `.3mf` (`find`) and matches the names itself, so a name with `+`, `.` or spaces is never part of a command.
+  3. Keeps the files whose name matches the job, and reads when each last changed (`stat`). A sliced plate saved as `.gcode.3mf` isn't a project, and never counts.
+- **Matches** a file's name, less `.3mf`, to the job in three ways, best first:
+
+  | `match`  | The file's name and the job                                                                                                                                                               | Example                                                                               |
+  | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+  | `exact`  | are the same                                                                                                                                                                              | `storage-bin-x2` and `storage-bin-x2.3mf`                                             |
+  | `name`   | have the same words, ignoring case and what is between them, as a MakerWorld download names its file                                                                                      | `Desk Cable Clip` and `Desk+Cable+Clip.3mf`                                           |
+  | `suffix` | have the same words once a trailing count (`x2`) or plate (`plate 2`, `plate2`, or the plate's own name from `plate`) is taken off either one. A size such as `3x1x3u` is never taken off | `tray_plate_2` and `tray.3mf`; `bins_1x2` and `bins.3mf` with `plate` `Plate 2 - 1x2` |
+
+  Bambu Studio names a job after its project file, and adds `_<name>` for a plate with a name of its own, or else `_plate_<n>` when the project has several plates (`get_export_gcode_filename` in its source). That is why `suffix` exists. It also finds a project's other plates (`tray-plate-2.3mf` for `tray-plate-3`), which is why every candidate comes back with how it matched.
+- **Returns:** `job` (less any `.3mf`); `candidates`, best match first and then newest first, each with `file`, `match`, `modified` (ISO 8601) and `recent` (`true` when it is one of Bambu Studio's recent projects); `missing`, recent projects that match but are no longer on disk; and `searched`, the settings file it read (`null` when it couldn't) and the `folders` it searched:
+
+  ```json
+  {
+    "job": "storage-bin-x2",
+    "candidates": [
+      {
+        "file": "/Users/you/prints/storage/storage-bin-x2.3mf",
+        "match": "exact",
+        "modified": "2026-11-30T18:04:00.000Z",
+        "recent": true
+      },
+      {
+        "file": "/Users/you/prints/storage/storage-bin.3mf",
+        "match": "suffix",
+        "modified": "2026-11-29T09:12:00.000Z",
+        "recent": false
+      }
+    ],
+    "missing": [],
+    "searched": {
+      "recent": "/Users/you/Library/Application Support/BambuStudio/BambuStudio.conf",
+      "folders": ["/Users/you/prints/storage"]
+    }
+  }
+  ```
+
+  Nothing is picked: with more than one candidate, the person chooses. Then `open` the one chosen. Two candidates with the same name, in different folders, are one project to `open`, which knows a project by its window's title: with an instance showing one of them, `close` it before opening the other.
+- **Refuses:** `NOT_FOUND` when no file matches, naming the settings file, the folders it searched and any matching recent project no longer on disk; `NOT_FOUND` for a folder given that isn't there; `USAGE` for an empty job or a folder that isn't an absolute path.
+
+macOS may ask once whether the app that runs the tool (your terminal, or your MCP client) may read a folder such as Desktop, Documents or Downloads, when a recent project is there. A job renamed in the Send print job dialog may show in the history under a name no file has: search with the file's name instead.
 
 ## What isn't here
 

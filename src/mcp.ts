@@ -194,6 +194,25 @@ export function createServer(studio: StudioLike, options: ServerOptions = { conf
   );
 
   server.registerTool(
+    "bambu_find_project",
+    {
+      title: "Find a print's project file",
+      description:
+        "The project file (.3mf) of a print from bambu_history, to open it again with bambu_open and slice, preview and send it the usual way. Looks in Bambu Studio's recent projects, and searches folders (`folders`, else the person's BAMBU_STUDIO_MCP_PROJECT_DIRS, else the folders of the recent projects) for a file named after the job: exactly, then the same words ignoring case and separators, then less a trailing count (-x2) or plate (_plate_2, or the plate's own name from `plate`). Returns every candidate, best match first, with when it last changed and whether it is a recent project. Several candidates are for the person to choose between: ask, don't guess. Two of the same name are one project to bambu_open, which knows a project by its window title: close an instance showing one before opening the other. Reads files only: Bambu Studio and the printer are not touched.",
+      inputSchema: {
+        job: z.string().min(1).describe("The print's job name: its title in bambu_history."),
+        plate: z.string().optional().describe('Its plate in bambu_history, such as "Plate 2 - 1x2".'),
+        folders: z
+          .array(z.string())
+          .optional()
+          .describe("Absolute folders to search (~ allowed), instead of the defaults."),
+      },
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    ({ job, plate, folders }) => answer(studio, () => studio.findProject({ job, plate, folders })),
+  );
+
+  server.registerTool(
     "bambu_close",
     {
       title: "Close a project",

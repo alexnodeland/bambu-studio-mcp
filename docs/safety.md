@@ -4,12 +4,13 @@ Sending a job starts a real machine: it heats, moves and lays down plastic, on w
 
 ## What an agent can do
 
-Through the eleven tools, an agent can:
+Through the twelve tools, an agent can:
 
 - read Bambu Studio's state, versions and windows (`doctor`, `instances`);
 - open a `.3mf` and slice it (`open`, `slice`), which may click the Prepare tab, and close a project's window (`close`, and `open` for an older copy of the same project), which stops at any question such as whether to save;
 - read the printer's state and its camera (`status`, `snapshot`), which may click the Device tab, its Status page and the camera's play button;
 - read the print history (`history`), which clicks the Home tab, its Print History and a print page's return button;
+- find a print's project file to open it again (`find-project`), which reads Bambu Studio's settings file and lists folders, and touches neither Bambu Studio's window nor the printer's storage;
 - open, read and close the Send print job dialog (`preview`, `cancel`);
 - ask to send a previewed job (`send`), which only goes ahead once a person says yes.
 

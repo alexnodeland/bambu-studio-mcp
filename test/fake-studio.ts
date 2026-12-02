@@ -1,3 +1,4 @@
+import type { ProjectMatches, ProjectQuery } from "../src/projects.js";
 import type {
   Closed,
   HistoryQuery,
@@ -105,6 +106,18 @@ export class FakeStudio implements StudioLike {
   async history(target?: Target, query?: HistoryQuery): Promise<HistoryResult> {
     this.note("history", { target, query });
     return { pid: 11, total: 0, complete: true, matched: 0, entries: [] };
+  }
+
+  async findProject(query: ProjectQuery): Promise<ProjectMatches> {
+    this.note("findProject", query);
+    return {
+      job: query.job,
+      candidates: [
+        { file: "/p/plate.3mf", match: "exact", modified: "2026-12-01T10:00:00.000Z", recent: true },
+      ],
+      missing: [],
+      searched: { recent: "/conf", folders: [] },
+    };
   }
 
   async close(target?: Target): Promise<Closed> {

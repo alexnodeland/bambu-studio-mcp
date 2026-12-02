@@ -13,6 +13,14 @@ export {
   toSeconds,
   unmet,
 } from "./parse.js";
+export {
+  findProjects,
+  type MatchKind,
+  PROJECT_DIRS_ENV,
+  type ProjectCandidate,
+  type ProjectMatches,
+  type ProjectQuery,
+} from "./projects.js";
 export { ExecError, nodeRunner, type Runner } from "./runner.js";
 export { isGreen, type Rgb, Screen, type ScreenLike } from "./screen.js";
 export {
