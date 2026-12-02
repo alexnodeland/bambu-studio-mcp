@@ -349,7 +349,7 @@ export function parseDevice(items: readonly OcrItem[]): DeviceStatus {
  * "00:34 +1" is tomorrow. Text recognition reads the badge as an item of its own, "+1" (2026-12-02).
  */
 function finishOf(line: OcrItem, items: readonly OcrItem[]): string {
-  const time = ((/Estimated finish time:\s*(.+)$/.exec(line.t) as RegExpExecArray)[1] as string).trim();
+  const time = ((/Estimated finish time:\s*(\S.*)$/.exec(line.t) as RegExpExecArray)[1] as string).trim();
   const end = line.x + line.w;
   const badge = items.find(
     (i) =>
