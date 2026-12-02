@@ -5,8 +5,10 @@ import type {
   HistoryResult,
   Opened,
   Preview,
+  PreviewOptions,
   SendRequest,
   SendResult,
+  SlotColour,
   StatusResult,
   StudioLike,
 } from "../src/studio.js";
@@ -76,8 +78,8 @@ export class FakeStudio implements StudioLike {
     return { pid: 11, capturedAt: null, camera, image: "/shot/camera.png" };
   }
 
-  async preview(target?: Target): Promise<Preview> {
-    this.note("preview", target);
+  async preview(target?: Target, options?: PreviewOptions): Promise<Preview> {
+    this.note("preview", options === undefined ? target : { target, options });
     return {
       token: "11-abc",
       pid: 11,
@@ -96,6 +98,11 @@ export class FakeStudio implements StudioLike {
         send: null,
       },
     };
+  }
+
+  async slotColour(slot: string, target?: Target): Promise<SlotColour> {
+    this.note("slotColour", { slot, target });
+    return { pid: 11, slot, material: "PLA", colour: "#F8F5F3", near: [], note: "" };
   }
 
   async send(request: SendRequest): Promise<SendResult> {

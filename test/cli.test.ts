@@ -52,7 +52,17 @@ describe("main", () => {
     [["slice", "--pid", "11"], "slice", { pid: 11, project: undefined }],
     [["status", "--project", "plate"], "status", { pid: undefined, project: "plate" }],
     [["snapshot"], "snapshot", { pid: undefined, project: undefined }],
-    [["preview"], "preview", { pid: undefined, project: undefined }],
+    [
+      ["preview"],
+      "preview",
+      { target: { pid: undefined, project: undefined }, options: { slots: undefined } },
+    ],
+    [
+      ["preview", "--slot", "A3", "--pid", "11"],
+      "preview",
+      { target: { pid: 11, project: undefined }, options: { slots: ["A3"] } },
+    ],
+    [["slot-colour", "A3"], "slotColour", { slot: "A3", target: { pid: undefined, project: undefined } }],
     [["cancel"], "cancel", { pid: undefined, project: undefined }],
     [["close", "--pid", "11"], "close", { pid: 11, project: undefined }],
     [
@@ -144,6 +154,7 @@ describe("main", () => {
     [["history", "--limit", "two"], "history --limit needs a whole number above 0"],
     [["find-project"], "find-project needs the print's job name"],
     [["find-project", " "], "find-project needs the print's job name"],
+    [["slot-colour"], "slot-colour needs a slot"],
   ])("%j is a usage error", async (argv, message) => {
     const { d, err } = deps();
     expect(await main(argv, d)).toBe(2);

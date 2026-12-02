@@ -124,7 +124,7 @@ Have a sliced project or a `.3mf` ready, say `~/prints/plate.3mf`, a clear bed, 
    }
    ```
 
-   Check the printer, the plate, and which AMS slot feeds which filament. If anything is wrong, have the agent run **`bambu_cancel`**, fix it in Bambu Studio, and preview again.
+   Check the printer, the plate, and which AMS slot feeds which filament. If anything is wrong, have the agent run **`bambu_cancel`**, fix it in Bambu Studio, and preview again. To be sure of a spool, have the agent pass `slots` (`["A3"]`): the preview then refuses unless the dialog maps the filament there. To get a spool mapped, give the project filament the colour **`bambu_slot_colour`** reads from that slot, and slice again.
 5. **Your go.** Tell the agent to print, and that the bed is clear.
 6. **`bambu_send`** with the token and `expect`, filled from the dialog. Claude Code shows you the call: check it and approve it. Unless the server relies on the client, the Mac then asks too, with Cancel as its default.
 7. The tool clicks Send once, reads the Device tab, and answers `started`, `unconfirmed` or `not-sent` ([Tools](tools.md#send)).

@@ -127,10 +127,30 @@ export function createServer(studio: StudioLike, options: ServerOptions = { conf
     {
       title: "Preview the print job",
       description:
-        "First checks the printer on the Device tab and refuses with PRINTER_BUSY while it is printing, preparing or paused, or when its state can't be read: then nothing is opened and no token exists. Otherwise opens Bambu Studio's Send print job dialog for the sliced plate and reads it: job, time, grams, printer, plate and which AMS slot feeds each filament. Returns a token for bambu_send. Sends nothing.",
-      inputSchema: target,
+        "First checks the printer on the Device tab and refuses with PRINTER_BUSY while it is printing, preparing or paused, or when its state can't be read: then nothing is opened and no token exists. Otherwise opens Bambu Studio's Send print job dialog for the sliced plate and reads it: job, time, grams, printer, plate and which AMS slot feeds each filament. With `slots`, refuses with MISMATCH (and closes the dialog) unless it maps the filaments to those slots. Returns a token for bambu_send. Sends nothing.",
+      inputSchema: {
+        ...target,
+        slots: z
+          .array(z.string())
+          .optional()
+          .describe(
+            "The AMS slot each filament must come from, in the dialog's order (the main nozzle's, then the auxiliary's), e.g. [\"A3\"].",
+          ),
+      },
     },
-    (args) => answer(studio, () => studio.preview(args)),
+    ({ pid, project, slots }) => answer(studio, () => studio.preview({ pid, project }, { slots })),
+  );
+
+  server.registerTool(
+    "bambu_slot_colour",
+    {
+      title: "The colour that picks an AMS slot",
+      description:
+        "An AMS slot's filament colour, sampled from the Device tab's swatch, and its material: give a project filament that colour (and material) so Bambu Studio's colour matching maps it to that slot, slice again, then check with bambu_preview's slots. Lists other slots of the same material close in colour. Reads the Device tab as bambu_status does; nothing on the printer changes.",
+      inputSchema: { ...target, slot: z.string().describe('The slot, "A1" to "D4" or "Ext".') },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+    },
+    ({ pid, project, slot }) => answer(studio, () => studio.slotColour(slot, { pid, project })),
   );
 
   server.registerTool(

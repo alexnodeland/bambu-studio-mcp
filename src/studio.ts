@@ -10,11 +10,14 @@ import {
   controlsShown,
   diffDialogs,
   isPending,
+  nearSlots,
   oneLetterApart,
   parseDevice,
   parseHistory,
   parseSendDialog,
   readAms,
+  SLOT_NAME,
+  slotMismatch,
   unmet,
 } from "./parse.js";
 import { findProjects, type ProjectMatches, type ProjectQuery } from "./projects.js";
@@ -22,6 +25,7 @@ import { defaultStateDir, nodeRunner, type Runner } from "./runner.js";
 import { isGreen, Screen, type ScreenLike } from "./screen.js";
 import type {
   Ams,
+  AmsSlot,
   Box,
   DeviceStatus,
   Expect,
@@ -149,6 +153,23 @@ export interface Preview {
   image: string;
 }
 
+export interface PreviewOptions {
+  /** The AMS slot each filament must come from, in the dialog's order: ["A3"]. Preview refuses otherwise. */
+  slots?: string[] | undefined;
+}
+
+/** The colour that makes Bambu Studio's colour matching pick an AMS slot. */
+export interface SlotColour {
+  pid: number;
+  slot: string;
+  material: string;
+  /** The slot's colour, sampled from its swatch: the project filament's colour to set. */
+  colour: string;
+  /** Other slots of the same material with a colour close to it, which the matching could pick instead. */
+  near: AmsSlot[];
+  note: string;
+}
+
 export interface SendRequest {
   token: string;
   expect?: Expect | undefined;
@@ -198,7 +219,8 @@ export interface StudioLike {
   slice(target?: Target): Promise<Shot>;
   status(target?: Target): Promise<StatusResult>;
   snapshot(target?: Target): Promise<SnapshotResult>;
-  preview(target?: Target): Promise<Preview>;
+  preview(target?: Target, options?: PreviewOptions): Promise<Preview>;
+  slotColour(slot: string, target?: Target): Promise<SlotColour>;
   send(request: SendRequest): Promise<SendResult>;
   cancel(target?: Target): Promise<{ closed: boolean }>;
   close(target?: Target): Promise<Closed>;
@@ -752,6 +774,36 @@ export class Studio implements StudioLike {
     };
   }
 
+  /**
+   * The colour to give a project filament so that Bambu Studio maps it to this AMS slot: the slot's swatch, read
+   * as `status` reads the AMS. Bambu Studio matches each project filament to the loaded slot nearest in colour,
+   * so a white and a marble PLA side by side need the exact colour. Nothing is clicked but, at most, the Device tab.
+   */
+  async slotColour(slot: string, target: Target = {}): Promise<SlotColour> {
+    if (!SLOT_NAME.test(slot)) {
+      throw new BsmError("USAGE", `"${slot}" isn't an AMS slot`, 'A slot is "A1" to "D4", or "Ext".');
+    }
+    const { pid, ams } = await this.status(target);
+    const found = ams?.slots.find((s) => s.slot.toUpperCase() === slot.toUpperCase());
+    if (ams === null || found === undefined) {
+      const read =
+        ams === null ? "no AMS panel" : `the slots ${ams.slots.map((s) => s.slot).join(", ") || "none"}`;
+      throw new BsmError(
+        "NOT_FOUND",
+        `the Device tab shows no slot ${slot}: it reads ${read}`,
+        "Look at the Device tab's AMS panel; a slot whose filament isn't written on it can't be read.",
+      );
+    }
+    const near = nearSlots(ams.slots, found);
+    const others = near.map((s) => `${s.slot} (${s.colour})`).join(", ");
+    const note = `Give the project filament the colour ${found.colour} and the material ${found.material} so Bambu Studio maps it to ${found.slot}, slice again, and check with preview's slots ["${found.slot}"].${
+      near.length === 0
+        ? ""
+        : ` ${others} ${near.length === 1 ? "is" : "are"} close in colour: the exact colour matters.`
+    }`;
+    return { pid, slot: found.slot, material: found.material, colour: found.colour, near, note };
+  }
+
   /** The text in a part of a screenshot, read on its own, with its boxes in the whole picture's terms. */
   private async readPart(path: string, part: Box): Promise<OcrItem[]> {
     const items = await this.screen.ocr(await this.screen.crop(path, part));
@@ -824,7 +876,15 @@ export class Studio implements StudioLike {
     return join(this.opts.stateDir, `preview-${token}.json`);
   }
 
-  async preview(target: Target = {}): Promise<Preview> {
+  async preview(target: Target = {}, options: PreviewOptions = {}): Promise<Preview> {
+    const want = options.slots;
+    if (want !== undefined && (want.length === 0 || !want.every((s) => SLOT_NAME.test(s)))) {
+      throw new BsmError(
+        "USAGE",
+        `slots must name one AMS slot per filament, such as ["A3"], not ${JSON.stringify(want)}`,
+        'A slot is "A1" to "D4", or "Ext".',
+      );
+    }
     const at = await this.locate(target);
     // The printer first, before anything that could lead to a send. The send dialog is modal and would
     // hide the Device tab, so an open one is closed (nothing is sent by closing it) and opened again below.
@@ -867,6 +927,16 @@ export class Studio implements StudioLike {
     const rect: Rect = { x: waited.window.x, y: waited.window.y, w: waited.window.w, h: waited.window.h };
     const image = await this.shot(at.pid, SEND_DIALOG, rect);
     const dialog = parseSendDialog(await this.screen.ocr(image));
+    // Before any token exists: a dialog that maps another spool is closed, and nothing can be sent from it.
+    const wrong = want === undefined ? null : slotMismatch(dialog, want);
+    if (wrong !== null) {
+      await this.osa.call("close-window", [at.pid, SEND_DIALOG]);
+      throw new BsmError(
+        "MISMATCH",
+        `slots: ${wrong}`,
+        "Nothing was sent, and the dialog is closed. Set each project filament's colour to its slot's (slot-colour gives it), slice again, and preview again.",
+      );
+    }
     const token = `${at.pid}-${this.runner.now().toString(36)}`;
     const stored: StoredPreview = {
       token,
