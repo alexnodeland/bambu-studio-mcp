@@ -32,6 +32,7 @@ describe("the JXA scripts", () => {
 
   test("are all there", () => {
     expect(scripts.sort()).toEqual([
+      "ax-text.js",
       "click.js",
       "close-window.js",
       "colour.js",

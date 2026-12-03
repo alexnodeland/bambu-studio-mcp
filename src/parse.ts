@@ -278,7 +278,7 @@ export function oneLetterApart(a: string, b: string): boolean {
  * The time left, "-1h26min" on the Device tab, less its minus. Text recognition reads a zero there as the letter O
  * ("-Omin", 2026-12-02) and could read a one as I or l: in a word that is otherwise a duration, they count as digits.
  */
-function remainingOf(text: string): string | null {
+export function remainingOf(text: string): string | null {
   const m = /(?:^|\s)[-–—−]\s*(\S+)$/.exec(text.trim());
   if (m === null) return null;
   const t = (m[1] as string).replace(/[Oo]/g, "0").replace(/[Il|]/g, "1");
@@ -379,13 +379,13 @@ const FINISH = "Estimated finish time:";
 
 /** The text after "Estimated finish time:", or null without it. Sliced, not matched: an unanchored ".*" after
  * the label is slow on text that repeats it (CodeQL's js/polynomial-redos). */
-function afterFinish(text: string): string | null {
+export function afterFinish(text: string): string | null {
   const at = text.indexOf(FINISH);
   return at < 0 ? null : text.slice(at + FINISH.length).trim();
 }
 
 /** Words that say a print is paused, or why. */
-const PAUSED = /\bpaus(?:e|ed|ing)\b|filament run ?out|ran out/i;
+export const PAUSED = /\bpaus(?:e|ed|ing)\b|filament run ?out|ran out/i;
 
 /**
  * The estimated finish time as shown, "00:34", and the green badge beside it when it falls on a later day:
@@ -637,24 +637,8 @@ export function amsSpots(
     labels.map((l) => ({ x: l.x, n: Number(l.m[2]) })),
   );
   const spot = (i: OcrItem, slot: string): AmsSpot => {
-    const cx = centre(i);
-    const cy = i.y + i.h / 2;
-    const box = (dx: number, dy: number, w: number, h: number) => ({
-      x: cx + dx / size.w,
-      y: cy + dy / size.h,
-      w: w / size.w,
-      h: h / size.h,
-    });
     const material = unknown(i) ? "?" : (MATERIAL.exec(clean(i.t)) as RegExpExecArray)[0].toUpperCase();
-    // The swatch's body above its word; its path to the nozzle, 46 points under the word's middle; and the
-    // panel just right of that path.
-    return {
-      slot,
-      material,
-      swatch: box(-12, -25, 24, 14),
-      path: box(-4, 46, 8, 10),
-      beside: box(9, 46, 8, 10),
-    };
+    return amsSpot(slot, material, { x: centre(i), y: i.y + i.h / 2 }, size);
   };
   const spots = ams.flatMap((i, k) => {
     const n = numbers[k];
@@ -668,6 +652,27 @@ export function amsSpots(
     .find((m) => m !== null);
   const humidity = humid ? Number(humid[1]) : null;
   return { spots, humidity: humidity !== null && humidity <= 100 ? humidity : null };
+}
+
+/**
+ * Where to sample one slot, from the middle of the word written on its swatch, normalized to the window: the
+ * swatch's body above the word; its path to the nozzle, 46 points under the word's middle; and the panel just
+ * right of that path.
+ */
+export function amsSpot(slot: string, material: string, word: Point, size: Size): AmsSpot {
+  const box = (dx: number, dy: number, w: number, h: number) => ({
+    x: word.x + dx / size.w,
+    y: word.y + dy / size.h,
+    w: w / size.w,
+    h: h / size.h,
+  });
+  return {
+    slot,
+    material,
+    swatch: box(-12, -25, 24, 14),
+    path: box(-4, 46, 8, 10),
+    beside: box(9, 46, 8, 10),
+  };
 }
 
 /**

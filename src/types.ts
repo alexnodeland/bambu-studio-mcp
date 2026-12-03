@@ -102,6 +102,28 @@ export interface Ams {
   feeding: string[];
 }
 
+/** One heater's temperature on the Device tab's Control panel, in °C. */
+export interface Temperature {
+  /** "nozzle L", "nozzle R", "bed", "chamber"; "heater 1" and so on in a layout not known. */
+  name: string;
+  current: number;
+  target: number;
+}
+
+/**
+ * Where a field of `status` came from: Bambu Studio's accessibility tree ("ax"), text recognition of the window
+ * ("ocr"), sampled pixels ("pixels"), two of them together ("ax+ocr", "ax+pixels"), or nothing ("none").
+ */
+export type Source = "ax" | "ocr" | "pixels" | "ax+ocr" | "ax+pixels" | "none";
+
+/** Each field's source in a status. */
+export interface StatusSources {
+  status: Record<keyof DeviceStatus, Source>;
+  /** The slots' names and materials, their colours (always sampled), the humidity and the feeding slots. */
+  ams: { slots: Source; colours: Source; humidity: Source; feeding: Source };
+  temperatures: Source;
+}
+
 /** What a send must find in the dialog. Strings match case-insensitively as substrings; lists exactly. */
 export interface Expect {
   job?: string | undefined;

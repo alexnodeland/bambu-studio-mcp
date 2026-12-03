@@ -46,10 +46,10 @@ macOS gives these permissions to an app, not to a command. Allow the app that wi
 
 In **System Settings > Privacy & Security**:
 
-| Permission                          | Why                                                                                             |
-| ----------------------------------- | ----------------------------------------------------------------------------------------------- |
-| **Accessibility**                   | To list Bambu Studio's windows, press its shortcut, click its buttons and close its send dialog |
-| **Screen & System Audio Recording** | To take screenshots of Bambu Studio's window, which is how it reads it                          |
+| Permission                          | Why                                                                                                                             |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| **Accessibility**                   | To list Bambu Studio's windows, read the text it holds in them, press its shortcut, click its buttons and close its send dialog |
+| **Screen & System Audio Recording** | To take screenshots of Bambu Studio's window, which is how it reads the rest                                                    |
 
 Quit and reopen the app after allowing it, then run `doctor` again from it. Its `warnings` should then name nothing but versions that differ from the tested ones.
 

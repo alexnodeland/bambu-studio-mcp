@@ -1,10 +1,21 @@
 import { join } from "node:path";
+import {
+  type AxDevice,
+  type AxItem,
+  type AxSlot,
+  inWindow,
+  mergeDevice,
+  NO_AX,
+  parseDeviceAx,
+} from "./ax.js";
 import { CAMERA_HOST_ENV, type CameraRequest, type CameraResult, grabFrames } from "./camera.js";
 import { askToSend } from "./confirm.js";
 import { BsmError } from "./errors.js";
 import { Osa, type OsaLike } from "./osa.js";
 import {
+  type AmsSpot,
   amsBox,
+  amsSpot,
   amsSpots,
   buttonBoxes,
   buttonCentre,
@@ -43,7 +54,10 @@ import type {
   PrinterState,
   Rect,
   SendDialog,
+  Source,
+  StatusSources,
   Target,
+  Temperature,
   WebArea,
   WebItem,
   WindowInfo,
@@ -142,7 +156,11 @@ export interface StatusResult {
   status: DeviceStatus;
   /** The AMS panel's slots, humidity and the slot feeding each nozzle; null when the Device tab shows none. */
   ams: Ams | null;
+  /** The Control panel's temperatures, from accessibility; empty when it doesn't hold them. */
+  temperatures: Temperature[];
   camera: CameraView;
+  /** Where each field came from: accessibility, text recognition, sampled pixels, or nothing. */
+  sources: StatusSources;
   image: string;
 }
 
@@ -356,6 +374,16 @@ function centre(rect: Rect, box: Box): { x: number; y: number } {
 
 function sameRect(a: Rect, b: Rect): boolean {
   return a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h;
+}
+
+/**
+ * Where to sample a slot that accessibility placed: as from the word on its swatch, which sits 3 points above the
+ * swatch's middle (an X2D with Bambu Studio 02.09.02.62: the words text recognition read were within a point of it).
+ */
+function axSpot(s: AxSlot, window: Rect): AmsSpot {
+  const word = { x: s.frame.x + s.frame.w / 2, y: s.frame.y + s.frame.h / 2 - 3 };
+  const at = inWindow({ ...word, w: 0, h: 0 }, window);
+  return amsSpot(s.slot, s.material, at, { w: window.w, h: window.h });
 }
 
 export class Studio implements StudioLike {
@@ -762,32 +790,75 @@ export class Studio implements StudioLike {
   }
 
   /**
-   * The Device tab read in full: its text, then the AMS panel read again on its own, and colours sampled in one
-   * go, for the AMS's swatches and paths and for the print controls. A green resume control where the orange
-   * pause one usually is means the print is paused, whatever the words say.
+   * The Device tab read in full: its accessibility tree first, field by field, and text recognition for what the
+   * tree doesn't hold (the printer, the camera) or when it can't be read; the AMS panel read again on its own for
+   * its humidity; and colours sampled in one go, for the AMS's swatches and paths and for the print controls. The
+   * resume control where the pause one usually is (its green triangle, or its tooltip) means the print is paused,
+   * whatever the words say.
    */
   async status(target: Target = {}): Promise<StatusResult> {
     const at = await this.locate(target);
     const view = await this.deviceView(at);
-    const status = parseDevice(view.items);
+    const ax = await this.deviceAx(at);
+    const merged = mergeDevice(parseDevice(view.items), view.items, ax, at.window);
+    const status = merged.status;
     const size = { w: at.window.w, h: at.window.h };
-    const panel = amsBox(view.items, size);
-    const ams = panel === null ? null : amsSpots(await this.readPart(view.path, panel), size);
+    const refill = ax.refill === undefined ? [] : [{ t: "Auto-refill", ...inWindow(ax.refill, at.window) }];
+    const panel = amsBox(view.items, size) ?? amsBox(refill, size);
+    const read = panel === null ? null : amsSpots(await this.readPart(view.path, panel), size);
+    // Accessibility names every slot and its material exactly, and places its swatch; text recognition is the
+    // fallback. Either way the colours are sampled pixels.
+    const spots = ax.slots.length > 0 ? ax.slots.map((s) => axSpot(s, at.window)) : (read?.spots ?? []);
+    const ams = read === null && spots.length === 0 ? null : { spots, humidity: read?.humidity ?? null };
     const strip = controlStrip(view.items, size) ?? [];
-    const boxes = [...(ams?.spots.flatMap((s) => [s.swatch, s.path, s.beside]) ?? []), ...strip];
+    const boxes = [...spots.flatMap((s) => [s.swatch, s.path, s.beside]), ...strip];
     const colours = boxes.length === 0 ? [] : await this.screen.colours(view.path, boxes);
-    const controls = controlsShown(colours.slice(colours.length - strip.length));
+    // The resume control where the pause one usually is: its green triangle, or its tooltip.
+    const resume = [
+      ...(controlsShown(colours.slice(colours.length - strip.length)) === "resume" ? ["pixels"] : []),
+      ...(ax.control === "resume" ? ["ax"] : []),
+    ];
     const running = status.state === "printing" || status.state === "preparing" || status.state === "unknown";
-    if (controls === "resume" && running && (status.job !== null || status.percent !== null)) {
+    if (resume.length > 0 && running && (status.job !== null || status.percent !== null)) {
       status.state = "paused";
+      merged.sources.state = (resume.length === 2 ? "ax+pixels" : resume[0]) as Source;
     }
+    const amsRead = ams === null ? null : readAms(ams, colours);
+    const none = (has: boolean, source: Source): Source => (has ? source : "none");
     return {
       pid: at.pid,
       status,
-      ams: ams === null ? null : readAms(ams, colours),
+      ams: amsRead,
+      temperatures: ax.temperatures,
       camera: cameraView(status, this.runner.now()),
+      sources: {
+        status: merged.sources,
+        ams: {
+          slots: none(spots.length > 0, ax.slots.length > 0 ? "ax" : "ocr"),
+          colours: none(spots.length > 0, "pixels"),
+          humidity: none((amsRead?.humidity ?? null) !== null, "ocr"),
+          feeding: none(spots.length > 0, "pixels"),
+        },
+        temperatures: none(ax.temperatures.length > 0, "ax"),
+      },
       image: view.path,
     };
+  }
+
+  /**
+   * The Device tab's accessibility tree, read-only. Text recognition reads everything the tree doesn't hold, and
+   * everything when the tree can't be read: a failed or incomplete read is no reading.
+   */
+  private async deviceAx(at: Located): Promise<AxDevice> {
+    try {
+      const read = await this.osa.call<{ items: AxItem[]; complete: boolean }>("ax-text", [
+        at.pid,
+        at.window.name,
+      ]);
+      return read.complete ? parseDeviceAx(read.items) : NO_AX;
+    } catch {
+      return NO_AX;
+    }
   }
 
   /**
