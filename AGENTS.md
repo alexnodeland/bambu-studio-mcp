@@ -1,7 +1,7 @@
 # bambu-studio-mcp: context for coding agents
 
 A CLI and MCP server that drives Bambu Studio on macOS through its own window: keyboard shortcuts,
-screenshots read by macOS's Vision text recognition, and clicks at points it has just read. It runs
+screenshots read by macOS's Vision text recognition (and its accessibility tree where that holds the text), and clicks at points it has just read. It runs
 `osascript` (JavaScript for Automation, and AppleScript for the confirmation dialog), `screencapture`,
 `sips` and `open`; for `doctor`, `sw_vers` and `defaults`; for `open`, `stat` and `ps`; for `find-project`, which
 reads files only, `find` and `stat`; and for `camera`, `security` (the access code, from the Keychain), `/usr/bin/openssl s_client` (macOS's LibreSSL,
@@ -16,13 +16,14 @@ the TLS to the printer, through a loopback relay in-process) and ffmpeg (the str
 | `jxa/`                                   | The JXA scripts. They run inside osascript, not Node. One per operation. `keystroke`, `click` and `close-window` act on Bambu Studio, and `reveal` may bring its window to the front; the rest only read. |
 | `src/screen.ts`                          | Capture, text recognition, colour, crop.                                                                                                                                                                  |
 | `src/parse.ts`                           | Reading Bambu Studio from recognized text and sampled colours: the Send dialog, the Device tab and its AMS. Pure.                                                                                         |
+| `src/ax.ts`                              | The Device tab from its accessibility tree (`jxa/ax-text.js`), merged field by field with the recognized text, which reads what the tree lacks. Pure.                                                     |
 | `src/camera.ts`                          | The printer's own camera stream: config from the environment, the access code from the Keychain, ffmpeg, redaction. The code goes nowhere but ffmpeg's input URL.                                         |
 | `src/relay.ts`                           | The loopback relay for `camera`: one `/usr/bin/openssl s_client` per connection (the printer's TLS answers only macOS's LibreSSL), rewriting only RTSP request lines (LIVE555 redirects `rtsp://`).       |
 | `src/studio.ts`                          | The operations and the send contract. `TESTED` holds the versions it was tested on.                                                                                                                       |
 | `src/projects.ts`                        | `find-project`: a print's project file from Bambu Studio's recent projects (`BambuStudio.conf`, read only) and a search of folders. Files only, never the window.                                         |
 | `src/confirm.ts`                         | The native "Send?" dialog.                                                                                                                                                                                |
 | `src/mcp.ts`, `src/cli.ts`, `src/bin.ts` | The two front doors and the process entry.                                                                                                                                                                |
-| `test/`                                  | Vitest, with fakes for the runner, the scripts and the screen. `test/fixtures/` holds recognized text of real captures, with names replaced.                                                              |
+| `test/`                                  | Vitest, with fakes for the runner, the scripts and the screen. `test/fixtures/` holds recognized text and accessibility readings of real captures, with names replaced.                                   |
 | `docs/`                                  | The user and contributor docs, linked from the README. `docs/README.md` is the index.                                                                                                                     |
 | `docs/assets/readme/`                    | The README's hero, light and dark.                                                                                                                                                                        |
 
@@ -48,7 +49,8 @@ the TLS to the printer, through a loopback relay in-process) and ffmpeg (the str
 2. **Never send a print to test anything.** The tests never touch the printer. `make live` is read-only.
    A real send needs the person's go for that print, and their word that the bed is clear.
 3. **No screenshots in git.** Captures of a real machine show printer names and camera frames. They live
-   in `local/`, which is gitignored. Fixtures are recognized text, with personal names replaced.
+   in `local/`, which is gitignored. Fixtures are recognized text (`*.ocr.json`) or accessibility readings
+   (`*.ax.json`), with personal names replaced.
 4. **Address Bambu Studio by pid.** It runs one process per project, all named `BambuStudio`.
    - In JXA, a list of processes or windows (`SE.processes.whose(...)()`, `proc.windows()`) holds
      references by name, which resolve to the first instance.

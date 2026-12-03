@@ -104,7 +104,7 @@ export function createServer(studio: StudioLike, options: ServerOptions = { conf
     {
       title: "Printer status",
       description:
-        "The printer's state (paused when Bambu Studio shows its resume control or says so), job, progress, layer and finish time, and the AMS's slots (material, colour sampled from its swatch, which one feeds the nozzle), from Bambu Studio's Device tab (switching to it if needed), with a screenshot. camera.note says whether the camera's picture in it is live.",
+        "The printer's state (paused when Bambu Studio shows its resume control or says so), job, progress, layer and finish time, the AMS's slots (material, colour sampled from its swatch, which one feeds the nozzle) and the temperatures, from Bambu Studio's Device tab (switching to it if needed): read from its accessibility tree where that holds them, otherwise from a screenshot, which is returned. sources says where each field came from. camera.note says whether the camera's picture in it is live.",
       inputSchema: target,
       // Not read-only: it may click the Device tab. A read-only hint would let a client run it alongside
       // other calls on the same window.

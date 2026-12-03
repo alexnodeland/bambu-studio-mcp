@@ -4,6 +4,7 @@ import { cameraView, Studio, type StudioOptions, TESTED } from "../src/studio.js
 import type { DeviceStatus, Instance, OcrItem, WebArea, WebItem } from "../src/types.js";
 import {
   AMS_COLOURS,
+  axFixture,
   CAMERA_BUTTON,
   DIALOG,
   FakeOsa,
@@ -393,7 +394,7 @@ describe("status", () => {
     quiet(screen);
     await studio.status();
     expect(osa.named("reveal")).toEqual([[11, "plate"]]);
-    expect(osa.calls.map((c) => c.name)).toEqual(["instances", "reveal"]);
+    expect(osa.calls.map((c) => c.name)).toEqual(["instances", "reveal", "ax-text"]);
   });
 
   test("refuses to read a window it can't bring on screen", async () => {
@@ -403,6 +404,136 @@ describe("status", () => {
       message: 'Bambu Studio\'s window "plate" is not on screen',
     });
     expect(screen.captures).toEqual([]);
+  });
+});
+
+describe("status from accessibility", () => {
+  const ax = (items = axFixture().items, complete = true) => ({ "ax-text": { items, complete } });
+  const live = () => fixture("device-printing-58");
+
+  test("reads the progress panel, the AMS's slots and the temperatures from the tree, the rest from the screen", async () => {
+    const { studio, screen, osa } = setup({ osa: ax() });
+    screen.ocrQueue.push(live(), fixture("device-ams-a3"));
+    screen.coloursQueue.push([...AMS_COLOURS, ...STRIP.pause]);
+    const r = await studio.status();
+    expect(osa.named("ax-text")).toEqual([[11, "plate"]]);
+    expect(r.status).toEqual({
+      printer: "Workshop X2D",
+      state: "printing",
+      job: "gridfinity-tray-6x5-x1",
+      stage: "Printing",
+      percent: 58,
+      layer: { current: 33, total: 185 },
+      remaining: "2h54min",
+      finish: "00:37 +1",
+      pauseReason: null,
+      cameraLive: false,
+      cameraCapturedAt: "2026-12-02 17:36:22",
+    });
+    expect(r.temperatures.map((t) => t.name)).toEqual(["nozzle L", "nozzle R", "bed", "chamber"]);
+    expect(r.ams).toEqual({
+      slots: [
+        { slot: "A1", material: "PLA", colour: "#000000" },
+        { slot: "A2", material: "PLA", colour: "#FFFFFF" },
+        { slot: "A3", material: "PLA", colour: "#F8F5F3" },
+        { slot: "A4", material: "PETG", colour: "#EFF0EF" },
+        { slot: "Ext", material: "?", colour: "#F9F9F9" },
+      ],
+      humidity: 29,
+      feeding: ["A3"],
+    });
+    expect(r.sources).toEqual({
+      status: {
+        printer: "ocr",
+        state: "ax",
+        job: "ax",
+        stage: "ax",
+        percent: "ax",
+        layer: "ax",
+        remaining: "ax",
+        finish: "ax+ocr",
+        pauseReason: "ax",
+        cameraLive: "ocr",
+        cameraCapturedAt: "ocr",
+      },
+      ams: { slots: "ax", colours: "pixels", humidity: "ocr", feeding: "pixels" },
+      temperatures: "ax",
+    });
+    expect(screen.colouredMany.map((b) => b.length)).toEqual([15 + 22]);
+  });
+
+  test("samples each slot where text recognition's word on it would have put the sample, within a few points", async () => {
+    const a = setup({ osa: ax() });
+    a.screen.ocrQueue.push(live(), fixture("device-ams-a3"));
+    a.screen.coloursQueue.push((boxes) => boxes.map(() => GREY));
+    await a.studio.status();
+    const b = setup();
+    b.screen.ocrQueue.push(live(), fixture("device-ams-a3"));
+    b.screen.coloursQueue.push((boxes) => boxes.map(() => GREY));
+    await b.studio.status();
+    const [byAx, byOcr] = [a.screen.colouredMany[0] ?? [], b.screen.colouredMany[0] ?? []];
+    expect(byAx).toHaveLength(byOcr.length);
+    byAx.forEach((box, k) => {
+      const other = byOcr[k] as (typeof byOcr)[number];
+      // The words were read in the 17:52 capture of the same window; PETG's sat 3.5 points left of its swatch's middle.
+      expect(Math.abs(box.x - other.x) * PROJECT.w).toBeLessThan(4);
+      expect(Math.abs(box.y - other.y) * PROJECT.h).toBeLessThan(1);
+    });
+  });
+
+  test("reads everything from the screen when the tree can't be read, or was read only in part", async () => {
+    for (const osa of [{ "ax-text": new Error("BSM_WINDOWS: no window") }, ax(undefined, false)]) {
+      const { studio, screen } = setup({ osa });
+      screen.ocrQueue.push(live(), fixture("device-ams-a3"));
+      screen.coloursQueue.push([...AMS_COLOURS, ...STRIP.pause]);
+      const r = await studio.status();
+      expect(r.status).toMatchObject({ state: "printing", finish: "00:38 +1" });
+      expect(r.temperatures).toEqual([]);
+      expect(r.sources).toMatchObject({
+        status: { job: "ocr", finish: "ocr", state: "ocr" },
+        ams: { slots: "ocr", colours: "pixels", humidity: "ocr", feeding: "pixels" },
+        temperatures: "none",
+      });
+    }
+  });
+
+  test("calls a print paused by the resume control's tooltip or its colours, and says which", async () => {
+    const resumeTip = axFixture().items.map((i) => (i.help === "Pause" ? { ...i, help: "Resume" } : i));
+    const run = async (osa: Record<string, unknown>, strip: Rgb[]) => {
+      const { studio, screen } = setup({ osa });
+      screen.ocrQueue.push(live(), fixture("device-ams-a3"));
+      screen.coloursQueue.push([...AMS_COLOURS, ...strip]);
+      const r = await studio.status();
+      return [r.status.state, r.sources.status.state];
+    };
+    expect(await run(ax(resumeTip), STRIP.pause)).toEqual(["paused", "ax"]);
+    expect(await run(ax(resumeTip), STRIP.resume)).toEqual(["paused", "ax+pixels"]);
+    expect(await run({}, STRIP.resume)).toEqual(["paused", "pixels"]);
+    expect(await run(ax(), STRIP.pause)).toEqual(["printing", "ax"]);
+  });
+
+  test("places the AMS panel by the tree's Auto-refill button when text recognition missed it", async () => {
+    const { studio, screen } = setup({ osa: ax() });
+    screen.ocrQueue.push(
+      live().filter((i) => i.t !== "Auto-refill"),
+      fixture("device-ams-a3"),
+    );
+    screen.coloursQueue.push((boxes) => boxes.map(() => GREY));
+    const r = await studio.status();
+    // The tree's frame is the whole button, 9 points left of its label: the crop starts that much further left.
+    expect(screen.crops[0]?.box.x).toBeCloseTo((-584 - 30 - PROJECT.x) / PROJECT.w, 6);
+    expect(r.ams?.humidity).toBe(29);
+  });
+
+  test("has no AMS, and says so, when neither reading shows one", async () => {
+    const { studio, screen } = setup({ osa: ax(axFixture().items.filter((i) => !i.web)) });
+    screen.ocrQueue.push(live().filter((i) => i.t !== "Auto-refill"));
+    screen.coloursQueue.push((boxes) => boxes.map(() => GREY));
+    const r = await studio.status();
+    expect(r.ams).toBeNull();
+    expect(r.sources.ams).toEqual({ slots: "none", colours: "none", humidity: "none", feeding: "none" });
+    expect(r.sources.temperatures).toBe("none");
+    expect(r.status.job).toBe("gridfinity-tray-6x5-x1");
   });
 });
 

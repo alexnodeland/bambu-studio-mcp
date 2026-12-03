@@ -54,12 +54,12 @@ flowchart LR
     app["Bambu Studio's window"]
     printer["your printer"]
     you -->|"CLI or MCP"| tool
-    tool -->|"screenshots, read by<br/>macOS text recognition"| app
+    tool -->|"accessibility, and screenshots<br/>read by macOS text recognition"| app
     tool -->|"⌘R, and clicks at<br/>points just read"| app
     app -->|"Bambu Studio's own channel,<br/>through Bambu Cloud"| printer
 ```
 
-The tool runs on the Mac beside Bambu Studio. It takes screenshots of Bambu Studio's window and reads them with macOS's built-in text recognition (Vision). It acts with Bambu Studio's own shortcut, ⌘R to slice, and with clicks at points worked out from what it has just read, in a window it has just checked. Before each screenshot it makes sure the window is shown whole, and brings it to the front if it's hidden, in Stage Manager's side strip or under another app. Jobs leave through Bambu Studio, as when you click Send yourself.
+The tool runs on the Mac beside Bambu Studio. It reads Bambu Studio's window through macOS's accessibility interface where that holds the text (the Device tab's progress, AMS slots and temperatures, and the Home tab), and otherwise from screenshots, with macOS's built-in text recognition (Vision). It acts with Bambu Studio's own shortcut, ⌘R to slice, and with clicks at points worked out from what it has just read, in a window it has just checked. Before each screenshot it makes sure the window is shown whole, and brings it to the front if it's hidden, in Stage Manager's side strip or under another app. Jobs leave through Bambu Studio, as when you click Send yourself.
 
 <details>
 <summary><b>☁️ Why through the window</b></summary>
@@ -71,9 +71,9 @@ Since Bambu Lab's firmware with [authorization control](https://wiki.bambulab.co
 The window is how, for two reasons:
 
 - Bambu Studio has no scripting interface.
-- Most of its window is drawn by the app itself, so macOS's accessibility interface can't read it.
+- Much of its window is drawn by the app itself, so macOS's accessibility interface can't read it there.
 
-So the tool reads screenshots, and clicks where it has just read. [How it works](docs/how-it-works.md) covers the scripts, the reading and the clicks.
+So the tool reads screenshots, and accessibility where it holds the text, and clicks where it has just read. [How it works](docs/how-it-works.md) covers the scripts, the reading and the clicks.
 
 </details>
 
@@ -119,7 +119,7 @@ sequenceDiagram
 | `bambu_instances`    | `instances`          | Running Bambu Studio instances (one per open project) and their windows. Read-only                                                                                        |
 | `bambu_open`         | `open <file.3mf>`    | Opens a project and waits for its window, or uses an instance that already shows it                                                                                       |
 | `bambu_slice`        | `slice`              | Slices the plate (⌘R) and waits until it can be printed. Returns a screenshot                                                                                             |
-| `bambu_status`       | `status`             | The printer's state, job, progress, layer and finish time, and the AMS's slots, from the Device tab                                                                       |
+| `bambu_status`       | `status`             | The printer's state, job, progress, layer and finish time, the AMS's slots and the temperatures, from the Device tab, and where each field was read                       |
 | `bambu_snapshot`     | `snapshot`           | The printer camera's picture. It presses play when Bambu Studio has paused the live view, only on the button it finds by its pixels, clear of the print controls          |
 | `bambu_camera`       | `camera`             | Live frames from the printer's own camera stream on your network, with ffmpeg; up to 10, spread over seconds. Clicks nothing                                              |
 | `bambu_slot_colour`  | `slot-colour <slot>` | The colour to give a project filament so Bambu Studio maps it to that AMS slot, from the slot's swatch                                                                    |
