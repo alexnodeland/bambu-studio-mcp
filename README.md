@@ -35,8 +35,8 @@
 - 📂 **Opens and slices** a `.3mf`, and waits until the plate can be printed.
 - 🧾 **Previews the print job.** It reads Bambu Studio's Send print job dialog back to you: job, time, grams, printer, plate, and which AMS slot feeds each filament.
 - 🖨️ **Sends it**, after reading the dialog again and asking a person, then reports from the Device tab whether the job started.
-- 📊 **Reads the printer:** its state (a pause too), progress, layer and finish time, its AMS slots with their materials and colours, and 📷 its camera's picture.
-- ☁️ **Keeps your printer on Bambu Cloud.** No LAN-only mode, no Developer Mode, no access code.
+- 📊 **Reads the printer:** its state (a pause too), progress, layer and finish time, its AMS slots with their materials and colours, and 📷 its camera's picture, from Bambu Studio or, once set up, live from the printer's own stream on your network.
+- ☁️ **Keeps your printer on Bambu Cloud.** No LAN-only mode, no Developer Mode. Only the optional live camera needs the access code, kept in the Keychain.
 - 🛑 **Won't prepare a send while a print runs**, and never sends without a person's yes.
 - 🩺 **`doctor` says what it sees:** versions, permissions and open projects.
 
@@ -121,6 +121,7 @@ sequenceDiagram
 | `bambu_slice`        | `slice`              | Slices the plate (⌘R) and waits until it can be printed. Returns a screenshot                                                                                             |
 | `bambu_status`       | `status`             | The printer's state, job, progress, layer and finish time, and the AMS's slots, from the Device tab                                                                       |
 | `bambu_snapshot`     | `snapshot`           | The printer camera's picture. It presses play when Bambu Studio has paused the live view, only on the button it finds by its pixels, clear of the print controls          |
+| `bambu_camera`       | `camera`             | Live frames from the printer's own camera stream on your network, with ffmpeg; up to 10, spread over seconds. Clicks nothing                                              |
 | `bambu_slot_colour`  | `slot-colour <slot>` | The colour to give a project filament so Bambu Studio maps it to that AMS slot, from the slot's swatch                                                                    |
 | `bambu_preview`      | `preview`            | Refuses while a print runs. Otherwise opens and reads the Send print job dialog, and returns a token. With `slots`, refuses unless it maps those AMS slots. Sends nothing |
 | `bambu_send`         | `send --token <t>`   | Sends the previewed job, after the checks and a person's yes                                                                                                              |
@@ -198,7 +199,7 @@ npx bambu-studio-mcp status
 | :-: | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 💯  | **100% coverage** of `src/`: every line, branch, function and statement, with Vitest. Everything that touches the Mac goes through one `Runner`, which the tests replace with fakes, so the whole suite runs on Linux |
 | 🔒  | **TypeScript strict**, with `noUncheckedIndexedAccess` and `exactOptionalPropertyTypes`; **Biome** for lint and formatting; **knip** for unused files, exports and dependencies                                       |
-| 💨  | **A smoke test** starts the built server over stdio, as a client would, and lists its thirteen tools; **publint** and a dry-run pack check what npm would get                                                         |
+| 💨  | **A smoke test** starts the built server over stdio, as a client would, and lists its fourteen tools; **publint** and a dry-run pack check what npm would get                                                         |
 | 🍎  | **The JXA scripts are compiled on macOS** in CI, the only place `osacompile` exists, and `make live` runs the read-only ones against a real Bambu Studio                                                              |
 | 🧾  | **Fixtures are recognized text**, never screenshots, with names replaced. The git hooks refuse images in `test/fixtures/` and run gitleaks                                                                            |
 | 🛡️  | **CodeQL** on every pull request, every push to `main` and every week; **OpenSSF Scorecard** every week; workflows with no default permissions, and actions pinned to commit digests                                  |

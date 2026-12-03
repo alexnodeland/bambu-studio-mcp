@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { CAMERA_HOST_ENV, type CameraRequest, type CameraResult, grabFrames } from "./camera.js";
 import { askToSend } from "./confirm.js";
 import { BsmError } from "./errors.js";
 import { Osa, type OsaLike } from "./osa.js";
@@ -235,6 +236,7 @@ export interface StudioLike {
   close(target?: Target): Promise<Closed>;
   history(target?: Target, query?: HistoryQuery): Promise<HistoryResult>;
   findProject(query: ProjectQuery): Promise<ProjectMatches>;
+  camera(request?: CameraRequest): Promise<CameraResult>;
   base64(path: string): Promise<string>;
 }
 
@@ -750,6 +752,11 @@ export class Studio implements StudioLike {
    * The project file of a print from the history, to open again (open): from Bambu Studio's recent projects and a
    * search of folders. Files only: Bambu Studio's window and the printer are not touched. See src/projects.ts.
    */
+  /** Live frames from the printer's own camera stream on the LAN (src/camera.ts). Bambu Studio isn't touched. */
+  camera(request: CameraRequest = {}): Promise<CameraResult> {
+    return grabFrames(this.runner, request);
+  }
+
   findProject(query: ProjectQuery): Promise<ProjectMatches> {
     return findProjects(this.runner, query);
   }
@@ -880,7 +887,15 @@ export class Studio implements StudioLike {
         box = this.cameraBox(view.items);
       }
     }
-    const camera = cameraView(parseDevice(view.items), this.runner.now());
+    const seen = cameraView(parseDevice(view.items), this.runner.now());
+    // The printer's own stream, when a person set it up, gives live frames without Bambu Studio's window.
+    const lan = (this.runner.env(CAMERA_HOST_ENV) ?? "").trim() !== "";
+    const camera = lan
+      ? {
+          ...seen,
+          note: `${seen.note} For live frames from the printer's own camera, use bambu_camera (CLI: camera).`,
+        }
+      : seen;
     return {
       pid: at.pid,
       capturedAt: camera.capturedAt,

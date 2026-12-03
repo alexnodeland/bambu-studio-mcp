@@ -3,8 +3,9 @@
 A CLI and MCP server that drives Bambu Studio on macOS through its own window: keyboard shortcuts,
 screenshots read by macOS's Vision text recognition, and clicks at points it has just read. It runs
 `osascript` (JavaScript for Automation, and AppleScript for the confirmation dialog), `screencapture`,
-`sips` and `open`; for `doctor`, `sw_vers` and `defaults`; for `open`, `stat` and `ps`; and for `find-project`, which
-reads files only, `find` and `stat`. Nothing else.
+`sips` and `open`; for `doctor`, `sw_vers` and `defaults`; for `open`, `stat` and `ps`; for `find-project`, which
+reads files only, `find` and `stat`; and for `camera`, `security` (the access code, from the Keychain) and ffmpeg (the
+printer's own RTSPS stream). Nothing else.
 
 ## Map
 
@@ -15,6 +16,7 @@ reads files only, `find` and `stat`. Nothing else.
 | `jxa/`                                   | The JXA scripts. They run inside osascript, not Node. One per operation. `keystroke`, `click` and `close-window` act on Bambu Studio, and `reveal` may bring its window to the front; the rest only read. |
 | `src/screen.ts`                          | Capture, text recognition, colour, crop.                                                                                                                                                                  |
 | `src/parse.ts`                           | Reading Bambu Studio from recognized text and sampled colours: the Send dialog, the Device tab and its AMS. Pure.                                                                                         |
+| `src/camera.ts`                          | The printer's own camera stream: config from the environment, the access code from the Keychain, ffmpeg, redaction. The code goes nowhere but ffmpeg's input URL.                                         |
 | `src/studio.ts`                          | The operations and the send contract. `TESTED` holds the versions it was tested on.                                                                                                                       |
 | `src/projects.ts`                        | `find-project`: a print's project file from Bambu Studio's recent projects (`BambuStudio.conf`, read only) and a search of folders. Files only, never the window.                                         |
 | `src/confirm.ts`                         | The native "Send?" dialog.                                                                                                                                                                                |
@@ -57,7 +59,8 @@ reads files only, `find` and `stat`. Nothing else.
 7. **Docs move with the code.** A change to a tool, an input, an answer, an error code, a check or a
    timeout updates its page in `docs/` (and the README where it says so) in the same change. A newly
    tested version goes into `TESTED`, the README and `docs/getting-started.md`.
-8. **No personal details in docs or fixtures**: no personal names, printer names, home paths or
+8. **The access code stays secret.** It comes from the Keychain only, goes only into ffmpeg's `-i` URL, and is redacted from everything ffmpeg says. Tests assert it appears nowhere else. Examples use `192.168.1.x` or `192.0.2.x`.
+9. **No personal details in docs or fixtures**: no personal names, printer names, home paths or
    addresses. Use invented ones ("Workshop X2D", `~/prints/plate.3mf`).
 
 ## Commands

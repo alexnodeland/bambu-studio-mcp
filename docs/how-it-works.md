@@ -56,7 +56,7 @@ flowchart LR
 | `src/confirm.ts`           | The Mac dialog, in AppleScript's `display dialog`                                                                                         |
 | `src/mcp.ts`, `src/cli.ts` | The MCP server and the CLI                                                                                                                |
 
-The programs it runs are `osascript`, `screencapture`, `sips`, `open`, `sw_vers`, `defaults`, `stat`, `ps` and `find`, all part of macOS. It opens no network connections of its own.
+The programs it runs are `osascript`, `screencapture`, `sips`, `open`, `sw_vers`, `defaults`, `stat`, `ps` and `find`, all part of macOS, and, for `camera` only, `security` (macOS's Keychain) and ffmpeg. Its only network connections are ffmpeg's, to the printer's camera stream, when a person has set that up ([Tools](tools.md#camera)).
 
 ## The JXA scripts
 

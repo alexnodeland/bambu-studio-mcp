@@ -454,6 +454,17 @@ describe("snapshot", () => {
     expect(osa.named("click")).toHaveLength(1);
   });
 
+  test("points to the printer's own camera when a person set it up", async () => {
+    const runner = new FakeRunner();
+    runner.envs["BAMBU_STUDIO_MCP_CAMERA_HOST"] = "192.0.2.10";
+    const { studio, screen } = setup({ runner });
+    screen.ocrQueue.push(fixture("device-printing-a3"));
+    expect((await studio.snapshot()).camera.note).toContain("use bambu_camera (CLI: camera)");
+    const plain = setup();
+    plain.screen.ocrQueue.push(fixture("device-printing-a3"));
+    expect((await plain.studio.snapshot()).camera.note).not.toContain("bambu_camera");
+  });
+
   test("reports a still whose words text recognition lost without pressing anything", async () => {
     // The real Device tab of 2026-12-02 read "tured at 2026-12-02 17:36:22", not "Non-live image": the time is
     // read, and the image reported as a still, but the play button is only ever pressed on Bambu Studio's words.
@@ -1294,6 +1305,14 @@ describe("Studio.create", () => {
     const studio = Studio.create({}, new FakeRunner());
     expect(studio).toBeInstanceOf(Studio);
     expect(await studio.base64("/x.png")).toBe("aGk=");
+  });
+});
+
+describe("camera", () => {
+  test("takes frames from the printer's stream, not from Bambu Studio's window", async () => {
+    const { studio, osa } = setup();
+    await expect(studio.camera()).rejects.toMatchObject({ code: "CAMERA_NOT_CONFIGURED" });
+    expect(osa.calls).toEqual([]);
   });
 });
 

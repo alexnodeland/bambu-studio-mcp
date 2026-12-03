@@ -1,22 +1,23 @@
 # Tools and commands
 
-bambu-studio-mcp has two front doors over one set of operations: thirteen MCP tools, served by `bambu-studio-mcp serve`, and the same operations as CLI commands. This page covers each one: what it takes, what it returns, what it reads and clicks in Bambu Studio, and when it refuses.
+bambu-studio-mcp has two front doors over one set of operations: fourteen MCP tools, served by `bambu-studio-mcp serve`, and the same operations as CLI commands. This page covers each one: what it takes, what it returns, what it reads and clicks in Bambu Studio, and when it refuses.
 
-| MCP tool                              | CLI command          | Changes anything?                                 |
-| ------------------------------------- | -------------------- | ------------------------------------------------- |
-| [`bambu_doctor`](#doctor)             | `doctor`             | No                                                |
-| [`bambu_instances`](#instances)       | `instances`          | No                                                |
-| [`bambu_open`](#open)                 | `open <file.3mf>`    | Opens a project in Bambu Studio                   |
-| [`bambu_slice`](#slice)               | `slice`              | Presses ⌘R in Bambu Studio                        |
-| [`bambu_status`](#status)             | `status`             | May click the Device tab's label                  |
-| [`bambu_snapshot`](#snapshot)         | `snapshot`           | May click the camera's play button                |
-| [`bambu_slot_colour`](#slot-colour)   | `slot-colour <slot>` | May click the Device tab's label                  |
-| [`bambu_preview`](#preview)           | `preview`            | Switches tabs and opens the Send print job dialog |
-| [`bambu_send`](#send)                 | `send --token <t>`   | **Starts a print**                                |
-| [`bambu_cancel`](#cancel)             | `cancel`             | Closes the Send print job dialog                  |
-| [`bambu_close`](#close)               | `close`              | Closes a project's window, ending its instance    |
-| [`bambu_history`](#history)           | `history`            | Clicks the Home tab and its Print History         |
-| [`bambu_find_project`](#find-project) | `find-project <job>` | No: reads files only, never Bambu Studio's window |
+| MCP tool                              | CLI command          | Changes anything?                                                      |
+| ------------------------------------- | -------------------- | ---------------------------------------------------------------------- |
+| [`bambu_doctor`](#doctor)             | `doctor`             | No                                                                     |
+| [`bambu_instances`](#instances)       | `instances`          | No                                                                     |
+| [`bambu_open`](#open)                 | `open <file.3mf>`    | Opens a project in Bambu Studio                                        |
+| [`bambu_slice`](#slice)               | `slice`              | Presses ⌘R in Bambu Studio                                             |
+| [`bambu_status`](#status)             | `status`             | May click the Device tab's label                                       |
+| [`bambu_snapshot`](#snapshot)         | `snapshot`           | May click the camera's play button                                     |
+| [`bambu_camera`](#camera)             | `camera`             | No: reads the printer's own camera stream, never Bambu Studio's window |
+| [`bambu_slot_colour`](#slot-colour)   | `slot-colour <slot>` | May click the Device tab's label                                       |
+| [`bambu_preview`](#preview)           | `preview`            | Switches tabs and opens the Send print job dialog                      |
+| [`bambu_send`](#send)                 | `send --token <t>`   | **Starts a print**                                                     |
+| [`bambu_cancel`](#cancel)             | `cancel`             | Closes the Send print job dialog                                       |
+| [`bambu_close`](#close)               | `close`              | Closes a project's window, ending its instance                         |
+| [`bambu_history`](#history)           | `history`            | Clicks the Home tab and its Print History                              |
+| [`bambu_find_project`](#find-project) | `find-project <job>` | No: reads files only, never Bambu Studio's window                      |
 
 Every tool that reads Bambu Studio takes a screenshot of its window first. If the window isn't shown whole (in Stage Manager's side strip, behind another app, or hidden), the tool brings it to the front before the screenshot. [How it works](how-it-works.md#reveal-before-every-screenshot) explains how.
 
@@ -36,6 +37,10 @@ bambu-studio-mcp <command> [options]
   slice                     Slice the plate (⌘R) and wait until it can be printed.
   status                    The printer's state from the Device tab.
   snapshot                  The printer camera's picture from the Device tab.
+  camera [--frames <n>] [--seconds <s>]
+                            Live frames from the printer's own camera stream on the LAN (ffmpeg),
+                            spread over the seconds. Needs BAMBU_STUDIO_MCP_CAMERA_HOST, and the
+                            access code in the Keychain (docs/configuration.md).
   preview [--slot <A3> ...]  Refuse while a print runs; else open the Send print job dialog,
                             read it, and print a token. With --slot (one per filament, in the
                             dialog's order), refuse and close it unless it maps those slots.
@@ -357,13 +362,40 @@ The project file (`.3mf`) of a print from `history`, so it can be opened again (
 
 macOS may ask once whether the app that runs the tool (your terminal, or your MCP client) may read a folder such as Desktop, Documents or Downloads, when a recent project is there. A job renamed in the Send print job dialog may show in the history under a name no file has: search with the file's name instead.
 
+## camera
+
+Live frames from the printer's own camera, read straight from its stream on your network with ffmpeg. Bambu Studio isn't touched, nothing is clicked, and nothing on the printer changes. It works with X1, X2D and H2D-class printers, which serve the stream over RTSPS on port 322 when **LAN Only Liveview** is on in the printer's settings. The printer can stay on Bambu Cloud. P1 and A1-class printers stream in another format, on port 6000, and aren't supported.
+
+- **Takes:** `frames`, 1 to 10 (default 1); `seconds`, 0 to 300, to spread them over: the first frame now, the last at `seconds`, the rest evenly between (default 0, one after another). With one frame, `seconds` is ignored. The CLI takes `--frames` and `--seconds`.
+- **Needs:** a person's setup ([Configuration](configuration.md#the-printers-camera)): `BAMBU_STUDIO_MCP_CAMERA_HOST`, and the printer's access code in the macOS Keychain. ffmpeg, from Homebrew (`brew install ffmpeg`), found in `/opt/homebrew/bin`, `/usr/local/bin` or `/opt/local/bin`, else on the `PATH`.
+- **Does:** reads the access code from the Keychain (`security find-generic-password -s <service> -w`). Then, for each frame, it runs ffmpeg once: `rtsps://bblp:<code>@<host>:322/streaming/live/1` over TCP, with a 5-second socket timeout and 20 seconds in all, takes one frame as a JPEG, and closes. Each frame is its own short connection, so another viewer of the stream, such as Home Assistant, keeps its own.
+- **Returns:** `host`; `frames`, each with `capturedAt` (when it was taken, by this Mac's clock, in its local time: `2026-12-02 18:40:12`) and `image` (a JPEG path; over MCP, each frame also comes as an image); `stopped`, `null`, or why a later frame failed (the frames before it are kept); and `note`.
+
+  ```json
+  {
+    "host": "192.168.1.50",
+    "frames": [
+      { "capturedAt": "2026-12-02 18:40:12", "image": "…/bambu-studio-mcp/5b1e0c9a-….jpg" },
+      { "capturedAt": "2026-12-02 18:40:42", "image": "…/bambu-studio-mcp/0d4f7e21-….jpg" }
+    ],
+    "stopped": null,
+    "note": "Live from the printer's own camera, 2 frames, taken at the times given (this Mac's local time)."
+  }
+  ```
+
+- **Refuses** before connecting: `USAGE` for frames or seconds out of range, or a port that isn't one; `CAMERA_NOT_CONFIGURED` without a host; `CAMERA_UNSUPPORTED` for port 6000 (a P1 or A1); `CAMERA_NO_ACCESS_CODE` when the Keychain has no code, or an empty one, under its service. Then, from the first frame: `CAMERA_UNREACHABLE` when the printer doesn't answer (refused, timed out, unknown host); `CAMERA_AUTH` when it refuses the access code (401); `CAMERA_NO_FFMPEG`; `CAMERA_FAILED` for anything else ffmpeg says, such as a wrong path (404).
+
+The access code never appears in what the tool returns or reports. Everything ffmpeg says is redacted first: the URL's credentials and the code itself, raw or URL-encoded. While ffmpeg runs, seconds per frame, its arguments, the URL with the code among them, can be seen in the process list by other users of this Mac ([Safety](safety.md#the-printers-camera-on-your-network)).
+
+`snapshot` reads Bambu Studio's own camera panel instead, which may show an old still. When the camera is set up, its `camera.note` points here.
+
 ## What isn't here
 
 There is no tool to pause, stop or resume a print, to home, move or heat anything, or to load or unload filament. Those stay with the person, on the printer or in Bambu Studio.
 
 ## From code
 
-The package also exports what the two front doors are built on: `Studio` (the operations), `createServer` and `serveStdio` (the MCP server), `main` (the CLI), the parsers (`parseSendDialog`, `parseDevice`) and their types. Its version is 0.x, so these may change in any release.
+The package also exports what the two front doors are built on: `Studio` (the operations), `createServer` and `serveStdio` (the MCP server), `main` (the CLI), the parsers (`parseSendDialog`, `parseDevice`), the camera (`grabFrames`, `cameraConfig` and its variables' names) and their types. Its version is 0.x, so these may change in any release.
 
 ```ts
 import { Studio } from "bambu-studio-mcp";

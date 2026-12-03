@@ -4,12 +4,13 @@ Sending a job starts a real machine: it heats, moves and lays down plastic, on w
 
 ## What an agent can do
 
-Through the thirteen tools, an agent can:
+Through the fourteen tools, an agent can:
 
 - read Bambu Studio's state, versions and windows (`doctor`, `instances`);
 - open a `.3mf` and slice it (`open`, `slice`), which may click the Prepare tab, and close a project's window (`close`, and `open` for an older copy of the same project), which stops at any question such as whether to save;
 - read the printer's state and its camera (`status`, `snapshot`), which may click the Device tab, its Status page and the camera's play button (only where the guard below allows), and an AMS slot's colour (`slot-colour`), which reads the Device tab as `status` does;
 - read the print history (`history`), which clicks the Home tab, its Print History and a print page's return button;
+- take live frames from the printer's own camera on your network (`camera`), once a person has set it up, which reads the access code from the Keychain and touches neither Bambu Studio nor the printer's controls;
 - find a print's project file to open it again (`find-project`), which reads Bambu Studio's settings file and lists folders, and touches neither Bambu Studio's window nor the printer's storage;
 - open, read and close the Send print job dialog (`preview`, `cancel`); `preview` with `slots` closes the dialog and makes no token unless it maps the filaments to those AMS slots;
 - ask to send a previewed job (`send`), which only goes ahead once a person says yes.
@@ -19,6 +20,15 @@ Every tool that reads Bambu Studio takes screenshots of its window. As an MCP se
 ### The camera's play button
 
 The camera's play button is drawn just above the print's own pause and stop controls, and a click lands wherever it is sent. `snapshot` clicks it only when Bambu Studio's own words say the view is closed or a still, the Camera, Control and Printing Progress labels are all read, the button's dark disc and white triangle are found by their pixels at the camera picture's middle, the whole button lies inside the picture, and it is clear of a no-go zone: everything from 80 points above the Printing Progress header down, and 40 points around the print controls. Otherwise it clicks nothing and reports the still and its age ([Tools](tools.md#snapshot)). The guard is proven against captures only, not on a live Bambu Studio.
+
+### The printer's camera on your network
+
+`camera` reads the printer's RTSPS stream with its **access code**, the same code that opens the printer's other local services to anyone on your network who has it. With the code, a program on the LAN can watch the camera and connect to the printer's local services (MQTT on port 8883, FTPS on port 990): read its status and its files, and, as far as its firmware and mode allow (LAN-only or Developer mode), upload files and start, pause or stop prints. Treat it like a password. This tool uses it for the camera stream and nothing else.
+
+- **The Keychain only.** The code is read from the macOS Keychain when a frame is taken (`security find-generic-password -s <service> -w`). It is never taken from an environment variable, an argument or a file, and the tool keeps no copy.
+- **Only ffmpeg gets it**, inside its input URL. Nothing the tool returns, reports or shows contains it: ffmpeg's messages are redacted (the URL's credentials and the code, raw or encoded) before they become an error or a note.
+- **The process list.** While ffmpeg runs, seconds per frame, its arguments can be seen with `ps` by every user of this Mac, and the URL with the code is one of them. On a Mac with one user, that is you. On a shared Mac, don't set the camera up.
+- **Read-only.** Each frame is one connection that takes one frame and closes. The tool sends the printer no command, and the MCP tool is marked read-only.
 
 ## What it can't do
 

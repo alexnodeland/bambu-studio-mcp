@@ -14,12 +14,16 @@ async function connect(studio: FakeStudio, options?: ServerOptions) {
   return client;
 }
 
-type Result = { content: Array<{ type: string; text?: string; data?: string }>; isError?: boolean };
+type Result = {
+  content: Array<{ type: string; text?: string; data?: string; mimeType?: string }>;
+  isError?: boolean;
+};
 
 describe("the MCP server", () => {
   test("offers every tool, and marks which only read and which send", async () => {
     const { tools } = await (await connect(new FakeStudio())).listTools();
     expect(tools.map((t) => t.name).sort()).toEqual([
+      "bambu_camera",
       "bambu_cancel",
       "bambu_close",
       "bambu_doctor",
@@ -37,7 +41,7 @@ describe("the MCP server", () => {
     const send = tools.find((t) => t.name === "bambu_send");
     expect(send?.annotations?.destructiveHint).toBe(true);
     // find_project reads files only: never Bambu Studio's window.
-    for (const name of ["bambu_doctor", "bambu_instances", "bambu_find_project"]) {
+    for (const name of ["bambu_doctor", "bambu_instances", "bambu_find_project", "bambu_camera"]) {
       expect(tools.find((t) => t.name === name)?.annotations?.readOnlyHint).toBe(true);
     }
     // status, snapshot and slot_colour may click the Device tab (and the camera's play button): not read-only.
@@ -88,6 +92,7 @@ describe("the MCP server", () => {
       false,
     ],
     ["bambu_cancel", {}, "cancel", {}, false],
+    ["bambu_camera", { frames: 2, seconds: 30 }, "camera", { frames: 2, seconds: 30 }, true],
     ["bambu_close", { pid: 11 }, "close", { pid: 11 }, false],
     [
       "bambu_history",
@@ -143,6 +148,22 @@ describe("the MCP server", () => {
       expect(r.isError).toBe(true);
     }
     expect(studio.calls).toEqual([]);
+  });
+
+  test("bambu_camera sends every frame as a JPEG, and refuses frames it can't take", async () => {
+    const studio = new FakeStudio();
+    const client = await connect(studio);
+    const r = (await client.callTool({ name: "bambu_camera", arguments: {} })) as Result;
+    expect(r.content.filter((c) => c.type === "image").map((c) => c.mimeType)).toEqual([
+      "image/jpeg",
+      "image/jpeg",
+    ]);
+    for (const args of [{ frames: 11 }, { frames: 0 }, { seconds: 301 }]) {
+      expect(((await client.callTool({ name: "bambu_camera", arguments: args })) as Result).isError).toBe(
+        true,
+      );
+    }
+    expect(studio.calls).toEqual([{ method: "camera", arg: { frames: undefined, seconds: undefined } }]);
   });
 
   test("answers an error as an error result, with its code", async () => {
