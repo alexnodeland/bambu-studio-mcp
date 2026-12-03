@@ -13,6 +13,8 @@ describe("the public API", () => {
       "main",
       "parseSendDialog",
       "parseDevice",
+      "grabFrames",
+      "CAMERA_HOST_ENV",
       "BsmError",
       "VERSION",
     ]) {

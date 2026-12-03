@@ -23,7 +23,16 @@ export type ErrorCode =
   | "STALE"
   | "DECLINED"
   | "DIALOG"
-  | "USAGE";
+  | "USAGE"
+  // The printer's own camera stream (src/camera.ts).
+  | "CAMERA_NOT_CONFIGURED"
+  | "CAMERA_NO_ACCESS_CODE"
+  | "CAMERA_UNSUPPORTED"
+  | "CAMERA_UNREACHABLE"
+  | "CAMERA_AUTH"
+  | "CAMERA_NO_FFMPEG"
+  | "CAMERA_NO_LIBRESSL"
+  | "CAMERA_FAILED";
 
 const SCRIPT_CODES: ReadonlySet<string> = new Set([
   "NO_PROCESS",

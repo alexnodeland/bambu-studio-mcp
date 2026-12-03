@@ -2,6 +2,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import { z } from "zod";
+import { MAX_FRAMES, MAX_SECONDS } from "./camera.js";
 import { BsmError } from "./errors.js";
 import type { StudioLike } from "./studio.js";
 import { VERSION } from "./version.js";
@@ -21,16 +22,19 @@ const target = {
 const SAFETY =
   "Sending starts a real print on a real machine. Only after bambu_preview, only what the person asked for, and only when they have said the bed is clear.";
 
-/** Run one tool: its JSON as text, then its screenshot when it has one; errors as an error result. */
+/** Run one tool: its JSON as text, then its screenshot or its frames when it has them; errors as an error result. */
 async function answer(
   studio: StudioLike,
-  work: () => Promise<{ image?: string } & object>,
+  work: () => Promise<{ image?: string; frames?: Array<{ image: string }> } & object>,
 ): Promise<ToolResult> {
   try {
     const value = await work();
     const content: Content[] = [{ type: "text", text: JSON.stringify(value, null, 2) }];
-    if (typeof value.image === "string") {
-      content.push({ type: "image", data: await studio.base64(value.image), mimeType: "image/png" });
+    const images = [value.image, ...(value.frames ?? []).map((f) => f.image)];
+    for (const image of images) {
+      if (typeof image !== "string") continue;
+      const mimeType = /\.jpe?g$/i.test(image) ? "image/jpeg" : "image/png";
+      content.push({ type: "image", data: await studio.base64(image), mimeType });
     }
     return { content };
   } catch (e) {
@@ -120,6 +124,33 @@ export function createServer(studio: StudioLike, options: ServerOptions = { conf
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
     },
     (args) => answer(studio, () => studio.snapshot(args)),
+  );
+
+  server.registerTool(
+    "bambu_camera",
+    {
+      title: "Printer camera (live, over the LAN)",
+      description: `Live frames from the printer's own camera, read from its RTSPS stream on the LAN with ffmpeg, through a loopback relay whose TLS is macOS's own openssl (X1, X2D and H2D-class printers, with LAN Only Liveview on; not P1 or A1). Clicks nothing, and doesn't need Bambu Studio. Each frame is one short connection; with \`frames\` above 1 they are spread over \`seconds\`, the first now and the last then, for watching the first layers. Returns each frame with when it was taken (this Mac's local time). Needs the person to have set it up: refuses with CAMERA_NOT_CONFIGURED otherwise, and then bambu_snapshot reads Bambu Studio's camera panel instead.`,
+      inputSchema: {
+        frames: z
+          .number()
+          .int()
+          .min(1)
+          .max(MAX_FRAMES)
+          .optional()
+          .describe(`How many frames, 1 to ${MAX_FRAMES} (default 1).`),
+        seconds: z
+          .number()
+          .min(0)
+          .max(MAX_SECONDS)
+          .optional()
+          .describe(
+            `Spread the frames over this many seconds, up to ${MAX_SECONDS} (default 0: one after another).`,
+          ),
+      },
+      annotations: { readOnlyHint: true, openWorldHint: true },
+    },
+    ({ frames, seconds }) => answer(studio, () => studio.camera({ frames, seconds })),
   );
 
   server.registerTool(

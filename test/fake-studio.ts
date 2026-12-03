@@ -1,3 +1,4 @@
+import type { CameraRequest, CameraResult } from "../src/camera.js";
 import type { ProjectMatches, ProjectQuery } from "../src/projects.js";
 import type {
   Closed,
@@ -109,6 +110,19 @@ export class FakeStudio implements StudioLike {
   async slotColour(slot: string, target?: Target): Promise<SlotColour> {
     this.note("slotColour", { slot, target });
     return { pid: 11, slot, material: "PLA", colour: "#F8F5F3", near: [], note: "" };
+  }
+
+  async camera(request?: CameraRequest): Promise<CameraResult> {
+    this.note("camera", request);
+    return {
+      host: "192.0.2.10",
+      frames: [
+        { capturedAt: "2026-12-02 18:40:12", image: "/frames/1.jpg" },
+        { capturedAt: "2026-12-02 18:40:42", image: "/frames/2.jpg" },
+      ],
+      stopped: null,
+      note: "",
+    };
   }
 
   async send(request: SendRequest): Promise<SendResult> {

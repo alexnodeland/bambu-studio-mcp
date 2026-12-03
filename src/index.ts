@@ -1,3 +1,15 @@
+export {
+  ACCESS_CODE_KEYCHAIN_ENV,
+  ACCESS_CODE_SERVICE,
+  CAMERA_HOST_ENV,
+  CAMERA_PATH_ENV,
+  CAMERA_PORT_ENV,
+  type CameraFrame,
+  type CameraRequest,
+  type CameraResult,
+  cameraConfig,
+  grabFrames,
+} from "./camera.js";
 export { ALLOW_UNCONFIRMED_ENV, defaultDeps, HELP, main } from "./cli.js";
 export { askToSend } from "./confirm.js";
 export { BsmError, type ErrorCode } from "./errors.js";

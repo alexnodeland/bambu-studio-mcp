@@ -64,6 +64,8 @@ describe("main", () => {
     ],
     [["slot-colour", "A3"], "slotColour", { slot: "A3", target: { pid: undefined, project: undefined } }],
     [["cancel"], "cancel", { pid: undefined, project: undefined }],
+    [["camera"], "camera", { frames: undefined, seconds: undefined }],
+    [["camera", "--frames", "3", "--seconds", "60"], "camera", { frames: 3, seconds: 60 }],
     [["close", "--pid", "11"], "close", { pid: 11, project: undefined }],
     [
       ["history", "--query", "bin", "--limit", "3"],
@@ -155,6 +157,8 @@ describe("main", () => {
     [["find-project"], "find-project needs the print's job name"],
     [["find-project", " "], "find-project needs the print's job name"],
     [["slot-colour"], "slot-colour needs a slot"],
+    [["camera", "--frames", "two"], '--frames must be a number, not "two"'],
+    [["camera", "--seconds", " "], "--seconds must be a number"],
   ])("%j is a usage error", async (argv, message) => {
     const { d, err } = deps();
     expect(await main(argv, d)).toBe(2);

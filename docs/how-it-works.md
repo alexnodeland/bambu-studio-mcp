@@ -56,7 +56,7 @@ flowchart LR
 | `src/confirm.ts`           | The Mac dialog, in AppleScript's `display dialog`                                                                                         |
 | `src/mcp.ts`, `src/cli.ts` | The MCP server and the CLI                                                                                                                |
 
-The programs it runs are `osascript`, `screencapture`, `sips`, `open`, `sw_vers`, `defaults`, `stat`, `ps` and `find`, all part of macOS. It opens no network connections of its own.
+The programs it runs are `osascript`, `screencapture`, `sips`, `open`, `sw_vers`, `defaults`, `stat`, `ps` and `find`, all part of macOS. For `camera` only, it also runs `security` (macOS's Keychain), `/usr/bin/openssl` (macOS's LibreSSL) and ffmpeg. Its only network connections are those of `camera`, to the printer's camera stream, when a person has set that up ([below](#the-printers-camera)).
 
 ## The JXA scripts
 
@@ -123,6 +123,35 @@ The history says what was printed, not where its file is. Bambu Studio can't hel
 - **Times.** `stat -f %m` on each candidate, as `open` does.
 
 Several candidates come back as they are, best match first: choosing between two plates or two copies of a project is the person's call, not a guess made here. [Tools](tools.md#find-project) has the matching rules.
+
+## The printer's camera
+
+`camera` ([Tools](tools.md#camera)) reads the printer's own RTSPS stream. ffmpeg can't reach it alone, for two reasons found against a real X2D on 2026-12-02:
+
+- **The printer's TLS answers only macOS's own stacks.** On ports 322 and 8883 it never answers a ClientHello from current OpenSSL: Homebrew ffmpeg's OpenSSL 4 and Node's OpenSSL 3 both stall at "write client hello", with TLS 1.2 only, X25519 or P-256 only, or ChaCha only. macOS's `/usr/bin/openssl` (LibreSSL) and Apple's curl complete it, at TLS 1.3 with ChaCha20-Poly1305.
+- **Its server, LIVE555, redirects `rtsp://` request lines.** A request line addressed `rtsp://…` gets a 301 to `rtsps://`. One addressed `rtsps://…` gets the usual 401 with Digest authentication.
+
+So each frame goes through a relay in this process (`src/relay.ts`):
+
+```mermaid
+flowchart LR
+    ffmpeg["ffmpeg<br/>rtsp://bblp:…@127.0.0.1:port"]
+    relay["relay on 127.0.0.1<br/>rewrites request lines only"]
+    sclient["/usr/bin/openssl s_client<br/>(LibreSSL)"]
+    printer["printer<br/>LIVE555, rtsps on 322"]
+    ffmpeg -->|"plain RTSP over TCP"| relay
+    relay -->|"stdin and stdout"| sclient
+    sclient -->|"TLS"| printer
+```
+
+- ffmpeg reads plain RTSP over TCP from `rtsp://bblp:<code>@127.0.0.1:<port>/streaming/live/1`.
+- For each connection, the relay starts `/usr/bin/openssl s_client -quiet -connect <host>:322` and carries the bytes both ways over its stdin and stdout.
+- From ffmpeg to the printer, it rewrites each **request line's** URL from the loopback address to `rtsps://<host>:322`, and nothing else. Headers pass untouched. Among them is the Digest `Authorization`, whose `uri` LIVE555 checks as it was sent.
+- The rewriter follows the stream's framing. A request's head is held until its empty line has come, however the chunks fall. A body passes through by its `Content-Length`. Interleaved binary frames (`$`, a channel, a length) pass through unread.
+- The relay closes a connection with no data for 10 seconds, closes itself after 30 seconds, and is closed after each frame with its `s_client`.
+- If `s_client` exits before the printer has said anything, that is reported as `CAMERA_UNREACHABLE`, in `s_client`'s last words.
+
+P1 and A1-class printers stream on port 6000 in Bambu Lab's own format, which this X2D answers with an error. Port 6000 is refused as unsupported.
 
 ## Between preview and send
 

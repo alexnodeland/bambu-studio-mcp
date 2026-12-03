@@ -72,6 +72,20 @@ The dialog was still open 90 seconds after the click. Its `notices` and `image` 
 
 Bambu Studio stops the live view after a while and shows a still. `snapshot` presses play when Bambu Studio says so and its guard finds the button (`play.why` says why it didn't), and reads again six seconds later, but the stream may not be back yet. `camera.note` says plainly whether the picture is live and, for a still, when it was taken and how long ago. `capturedAt` of `null` doesn't mean live: `camera.live` does. Take another snapshot, or press play in Bambu Studio's Device tab.
 
+### `camera` refuses
+
+- **`CAMERA_NOT_CONFIGURED`:** set `BAMBU_STUDIO_MCP_CAMERA_HOST` where the server runs: in the MCP server's config, not just your shell ([Configuration](configuration.md#the-printers-camera)).
+- **`CAMERA_NO_ACCESS_CODE`:** store the code with `security add-generic-password -s bambu-studio-mcp.access-code -a "$USER" -w`. It asks for the code. Piping it in can store an empty item. If you named another service in `BAMBU_STUDIO_MCP_ACCESS_CODE_KEYCHAIN`, use that one. A locked Keychain or a refused prompt reads the same: unlock it, and allow `security` when macOS asks.
+- **`CAMERA_AUTH`:** the code is wrong, or the printer changed it. Read it again on the printer's screen and store it with `-U`.
+- **`CAMERA_UNREACHABLE`:** check that the printer is on and on this network, that its address is right, and that LAN Only Liveview is on. A P1 or A1 has no stream on port 322.
+- **`CAMERA_NO_FFMPEG`:** `brew install ffmpeg`. An MCP client may run the server with a short `PATH`: the tool also looks in Homebrew's and MacPorts' folders.
+- **`CAMERA_NO_LIBRESSL`:** the camera's TLS goes through macOS's own `/usr/bin/openssl`, which is LibreSSL. The printer doesn't answer OpenSSL, so Homebrew's `openssl` can't stand in for it ([How it works](how-it-works.md#the-printers-camera)).
+- **`CAMERA_UNREACHABLE` with "no TLS answer":** `s_client` couldn't reach the printer, or the printer didn't answer its TLS. The words in brackets are `s_client`'s own.
+
+### `camera` stopped partway
+
+`stopped` says why a later frame failed. The frames before it are there. Another viewer of the stream, or the network, can drop one connection: take the rest again.
+
 ## Projects
 
 ### `TIMEOUT` from `open`

@@ -30,6 +30,41 @@ describe("nodeRunner", () => {
     });
   });
 
+  test("spawns a program whose input and output stream, and says when it exits", async () => {
+    const child = nodeRunner().spawn(node, [
+      "-e",
+      "process.stdin.on('data', (d) => process.stdout.write(d)); process.stdin.on('end', () => process.exit(7))",
+    ]);
+    const exited = new Promise<number | null>((resolve) => child.onExit(resolve));
+    let echoed = "";
+    child.stdout.on("data", (b: Buffer) => {
+      echoed += b.toString();
+    });
+    child.stdin.write("ping");
+    child.stdin.end();
+    expect(await exited).toBe(7);
+    expect(echoed).toBe("ping");
+  });
+
+  test("a spawned program can be killed, and one that can't start exits at once, both with null", async () => {
+    const sleeper = nodeRunner().spawn(node, ["-e", "setTimeout(() => {}, 10000)"]);
+    const killed = new Promise<number | null>((resolve) => sleeper.onExit(resolve));
+    sleeper.kill();
+    expect(await killed).toBeNull();
+    const missing = nodeRunner().spawn("/no/such/program", []);
+    expect(await new Promise((resolve) => missing.onExit(resolve))).toBeNull();
+  });
+
+  test("writing to a spawned program that stopped reading fails quietly: its exit says so", async () => {
+    // The program closes its input and waits: the write fails with EPIPE, and nothing throws.
+    const deaf = nodeRunner().spawn(node, ["-e", "require('fs').closeSync(0); setTimeout(() => {}, 2000)"]);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    const failed = new Promise((resolve) => deaf.stdin.once("error", resolve));
+    deaf.stdin.write(Buffer.alloc(1 << 20));
+    expect(await failed).toMatchObject({ code: "EPIPE" });
+    deaf.kill();
+  });
+
   test("a failure without a code says null", () => {
     expect(new ExecError("x", { code: null, stdout: "", stderr: "" }).message).toBe("x failed: null");
   });

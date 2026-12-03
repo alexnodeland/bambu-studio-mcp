@@ -24,6 +24,10 @@ Usage: bambu-studio-mcp <command> [options]
   slice                     Slice the plate (⌘R) and wait until it can be printed.
   status                    The printer's state from the Device tab.
   snapshot                  The printer camera's picture from the Device tab.
+  camera [--frames <n>] [--seconds <s>]
+                            Live frames from the printer's own camera stream on the LAN (ffmpeg),
+                            spread over the seconds. Needs BAMBU_STUDIO_MCP_CAMERA_HOST, and the
+                            access code in the Keychain (docs/configuration.md).
   preview [--slot <A3> ...]  Refuse while a print runs; else open the Send print job dialog,
                             read it, and print a token. With --slot (one per filament, in the
                             dialog's order), refuse and close it unless it maps those slots.
@@ -57,6 +61,7 @@ export interface CliDeps {
 }
 
 const TARGET = { pid: { type: "string" }, project: { type: "string" } } as const;
+const CAMERA = { frames: { type: "string" }, seconds: { type: "string" } } as const;
 const HISTORY = { ...TARGET, query: { type: "string" }, limit: { type: "string" } } as const;
 const PREVIEW = { ...TARGET, slot: { type: "string", multiple: true } } as const;
 const FIND_PROJECT = { plate: { type: "string" }, folder: { type: "string", multiple: true } } as const;
@@ -142,6 +147,22 @@ export async function main(argv: readonly string[], deps: CliDeps): Promise<numb
         const slot = positionals[0];
         if (slot === undefined) throw usage('slot-colour needs a slot, such as "A3"');
         return print(await deps.studio.slotColour(slot, toTarget(values)));
+      }
+      case "camera": {
+        const { values } = parse(rest, CAMERA);
+        const number = (name: string, text: string | undefined) => {
+          if (text === undefined) return undefined;
+          const n = Number(text);
+          if (text.trim() === "" || !Number.isFinite(n))
+            throw usage(`--${name} must be a number, not "${text}"`);
+          return n;
+        };
+        return print(
+          await deps.studio.camera({
+            frames: number("frames", values.frames),
+            seconds: number("seconds", values.seconds),
+          }),
+        );
       }
       case "history": {
         const { values } = parse(rest, HISTORY);
