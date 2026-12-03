@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.0](https://github.com/alexnodeland/bambu-studio-mcp/compare/bambu-studio-mcp-v0.6.0...bambu-studio-mcp-v0.7.0) (2026-12-03)
+
+
+### Features
+
+* camera takes live frames from the printer's own RTSPS stream, through a loopback relay on macOS's openssl, the access code read from the Keychain ([#24](https://github.com/alexnodeland/bambu-studio-mcp/issues/24)) ([20154ca](https://github.com/alexnodeland/bambu-studio-mcp/commit/20154ca32e8ba07ea434a46d808ef7250634977b))
+
 ## [0.6.0](https://github.com/alexnodeland/bambu-studio-mcp/compare/bambu-studio-mcp-v0.5.0...bambu-studio-mcp-v0.6.0) (2026-12-02)
 
 
