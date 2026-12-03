@@ -40,7 +40,8 @@ export class RequestLineRewriter {
     from: { host: string; port: number },
     private readonly to: string,
   ) {
-    const host = from.host.replace(/[.]/g, "\\.");
+    // Every character a pattern gives a meaning to, escaped: the host is only ever matched as itself.
+    const host = from.host.replace(/[\\^$.*+?()[\]{}|/-]/g, "\\$&");
     this.prefix = new RegExp(`^rtsp://(?:[^@/\\s]*@)?${host}:${from.port}(?=/|$)`);
   }
 

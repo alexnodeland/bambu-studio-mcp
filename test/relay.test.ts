@@ -91,6 +91,16 @@ describe("RequestLineRewriter", () => {
     expect(through(rewriter(), head + body.slice(0, 7), body.slice(7) + then)).toBe(expected);
   });
 
+  test("matches its loopback host as itself, whatever characters it holds", () => {
+    const odd = new RequestLineRewriter({ host: "a.b[1]\\c", port: 5000 }, TO);
+    expect(through(odd, "OPTIONS rtsp://a.b[1]\\c:5000/x RTSP/1.0\r\n\r\n")).toBe(
+      `OPTIONS ${TO}/x RTSP/1.0\r\n\r\n`,
+    );
+    expect(through(odd, "OPTIONS rtsp://aXb[1]\\c:5000/x RTSP/1.0\r\n\r\n")).toBe(
+      "OPTIONS rtsp://aXb[1]\\c:5000/x RTSP/1.0\r\n\r\n",
+    );
+  });
+
   test("passes on a head too long to be RTSP, as it is", () => {
     const junk = "x".repeat(70_000);
     expect(through(rewriter(), junk)).toBe(junk);
