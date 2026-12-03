@@ -23,7 +23,7 @@ body:
       label: How you ran it
       options:
         - MCP server, in Claude Code
-        - MCP server, in Claude Code with the fabrication plugin
+        - MCP server, in Claude Code with the workshop plugin
         - MCP server, in Claude Desktop
         - MCP server, in another client
         - CLI

@@ -102,10 +102,10 @@ This dialog doesn't depend on the client. Keep it on for every client other than
 
 Only a person, outside any tool call:
 
-- **For the MCP server:** `BAMBU_STUDIO_MCP_CONFIRM=client`, or `BAMBU_STUDIO_MCP_ALLOW_UNCONFIRMED=1`, in the server's config. Use it only with Claude Code, whose prompt then is the confirmation ([Configuration](configuration.md#environment-variables)). The [fabrication plugin](https://github.com/alexnodeland/fabrication) sets it.
+- **For the MCP server:** `BAMBU_STUDIO_MCP_CONFIRM=client`, or `BAMBU_STUDIO_MCP_ALLOW_UNCONFIRMED=1`, in the server's config. Use it only with Claude Code, whose prompt then is the confirmation ([Configuration](configuration.md#environment-variables)). The [workshop plugin](https://github.com/alexnodeland/workshop) sets it.
 - **For the CLI:** `send --yes`, typed by a person. Without it, the CLI asks in the Mac dialog.
 
-This repository's Claude Code hook (`.claude/hooks/guard-send.sh`) refuses an agent's shell command that runs `send --yes` or names either variable. The fabrication plugin has a hook of its own that does the same.
+This repository's Claude Code hook (`.claude/hooks/guard-send.sh`) refuses an agent's shell command that runs `send --yes` or names either variable. The workshop plugin has a hook of its own that does the same.
 
 ## Where the checks end
 
