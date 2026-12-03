@@ -1,3 +1,4 @@
+import { connect } from "node:net";
 import { describe, expect, test } from "vitest";
 import {
   ACCESS_CODE_KEYCHAIN_ENV,
@@ -11,37 +12,44 @@ import {
 } from "../src/camera.js";
 import { BsmError } from "../src/errors.js";
 import { ExecError } from "../src/runner.js";
-import { FakeRunner } from "./helpers.js";
+import { type FakeChild, FakeRunner } from "./helpers.js";
 
 /** A made-up access code: it must never come out of the tool, anywhere but ffmpeg's input URL. */
 const CODE = "Zq7Kx9Wm";
 const HOST = "192.0.2.10";
-const URL_WITH_CODE = `rtsps://bblp:${CODE}@${HOST}:322/streaming/live/1`;
+/** ffmpeg's input: the loopback relay of the moment, which forwards to the printer. */
+const LOOPBACK = new RegExp(`^rtsp://bblp:${CODE}@127\\.0\\.0\\.1:(\\d+)/streaming/live/1$`);
+const SOME_URL = `rtsp://bblp:${CODE}@127.0.0.1:50123/streaming/live/1`;
 
-/** ffmpeg 8.1's own words, read from runs against unroutable and closed addresses (no printer), the URL swapped. */
+/** ffmpeg 8.1's own words, from runs against closed and unroutable addresses (no printer), the URL swapped. */
 const FFMPEG_SAID = {
-  refused: `[tcp @ 0x77370480a0] Connection to tcp://${HOST}:322?timeout=5000000 failed: Connection refused\n[in#0 @ 0x773701c000] Error opening input: Connection refused\nError opening input file ${URL_WITH_CODE}.\nError opening input files: Connection refused\n`,
-  timedOut: `[tcp @ 0x7b770480a0] Connection to tcp://${HOST}:322?timeout=5000000 failed: Operation timed out\n[in#0 @ 0x7b76c14000] Error opening input: Operation timed out\nError opening input file ${URL_WITH_CODE}.\nError opening input files: Operation timed out\n`,
-  unknownHost: `[tcp @ 0x7518c380a0] Failed to resolve hostname printer.invalid: nodename nor servname provided, or not known\n[in#0 @ 0x7518c10000] Error opening input: Input/output error\nError opening input file ${URL_WITH_CODE}.\nError opening input files: Input/output error\n`,
+  refused: `[tcp @ 0x77370480a0] Connection to tcp://127.0.0.1:50123?timeout=5000000 failed: Connection refused\n[in#0 @ 0x773701c000] Error opening input: Connection refused\nError opening input file ${SOME_URL}.\nError opening input files: Connection refused\n`,
+  timedOut: `[tcp @ 0x7b770480a0] Connection to tcp://127.0.0.1:50123?timeout=5000000 failed: Operation timed out\n[in#0 @ 0x7b76c14000] Error opening input: Operation timed out\nError opening input file ${SOME_URL}.\nError opening input files: Operation timed out\n`,
+  unknownHost: `[tcp @ 0x7518c380a0] Failed to resolve hostname printer.invalid: nodename nor servname provided, or not known\n[in#0 @ 0x7518c10000] Error opening input: Input/output error\nError opening input file ${SOME_URL}.\nError opening input files: Input/output error\n`,
   // Modelled on ffmpeg's rtsp.c ("method %s failed: %d%s"): no printer was asked for a wrong code.
-  unauthorized: `[rtsp @ 0x1] method DESCRIBE failed: 401 Unauthorized\n[in#0 @ 0x2] Error opening input: Server returned 401 Unauthorized (authorization failed)\nError opening input file ${URL_WITH_CODE}.\nError opening input files: Server returned 401 Unauthorized (authorization failed)\n`,
-  notFound: `[rtsp @ 0x1] method DESCRIBE failed: 404 Not Found\nError opening input file ${URL_WITH_CODE}.\nError opening input files: Server returned 404 Not Found\n`,
+  unauthorized: `[rtsp @ 0x1] method DESCRIBE failed: 401 Unauthorized\n[in#0 @ 0x2] Error opening input: Server returned 401 Unauthorized (authorization failed)\nError opening input file ${SOME_URL}.\nError opening input files: Server returned 401 Unauthorized (authorization failed)\n`,
+  notFound: `[rtsp @ 0x1] method DESCRIBE failed: 404 Not Found\nError opening input file ${SOME_URL}.\nError opening input files: Server returned 404 Not Found\n`,
 };
 
 type Grab = (args: readonly string[]) => string | Error;
 
-/** A Mac with ffmpeg where Homebrew puts it, the code in the Keychain, and a printer that answers `grab` per frame. */
+/**
+ * A Mac with macOS's LibreSSL, ffmpeg where Homebrew puts it, the code in the Keychain, and a printer that
+ * answers `grab` per frame. ffmpeg doesn't connect to the relay here: see "through the relay" for that.
+ */
 function mac(
   options: {
     env?: Record<string, string>;
     keychain?: string | Error;
     grab?: Grab | Grab[];
     writes?: boolean;
+    openssl?: string | Error;
   } = {},
 ) {
   let n = 0;
   const runner: FakeRunner = new FakeRunner({
     security: () => options.keychain ?? `${CODE}\n`,
+    "/usr/bin/openssl": () => options.openssl ?? "LibreSSL 3.3.6\n",
     "/opt/homebrew/bin/ffmpeg": (_cmd, args) => {
       const grab = Array.isArray(options.grab) ? options.grab[n] : options.grab;
       n += 1;
@@ -52,6 +60,7 @@ function mac(
     },
   });
   runner.existing.add("/opt/homebrew/bin/ffmpeg");
+  runner.existing.add("/usr/bin/openssl");
   Object.assign(runner.envs, { [CAMERA_HOST_ENV]: HOST }, options.env);
   runner.clock = new Date(2026, 11, 2, 18, 40, 12).getTime();
   return runner;
@@ -69,6 +78,21 @@ async function refusal(runner: FakeRunner, request = {}): Promise<BsmError> {
   expect(JSON.stringify((e as BsmError).toJSON())).not.toContain(CODE);
   return e as BsmError;
 }
+
+/** The input URL of each ffmpeg run. */
+const inputs = (runner: FakeRunner) =>
+  runner.calls.filter((c) => c.cmd.endsWith("ffmpeg")).map((c) => c.args[c.args.indexOf("-i") + 1] as string);
+
+/** Whether something listens on this loopback port. */
+const listening = (port: number) =>
+  new Promise<boolean>((resolve) => {
+    const s = connect(port, "127.0.0.1");
+    s.once("connect", () => {
+      s.destroy();
+      resolve(true);
+    });
+    s.once("error", () => resolve(false));
+  });
 
 describe("the LAN camera's setup", () => {
   test("refuses without a host, naming both settings", async () => {
@@ -101,9 +125,12 @@ describe("the LAN camera's setup", () => {
         [ACCESS_CODE_KEYCHAIN_ENV]: "my.code",
       },
     });
+    runner.onSpawn = (child) => child.stdout.write("RTSP/1.0 200 OK\r\nCSeq: 1\r\n\r\n");
+    runner.exec = viaRelay(runner, "OPTIONS");
     await grabFrames(runner);
     expect(runner.calls[0]?.args).toEqual(["find-generic-password", "-s", "my.code", "-w"]);
-    expect(runner.calls[1]?.args).toContain(`rtsps://bblp:${CODE}@${HOST}:8322/streaming/live/2`);
+    expect(inputs(runner)[0]).toMatch(/\/streaming\/live\/2$/);
+    expect(runner.spawned[0]?.args).toEqual(["s_client", "-quiet", "-connect", `${HOST}:8322`]);
   });
 
   test.each([
@@ -119,10 +146,25 @@ describe("the LAN camera's setup", () => {
     expect(e).toMatchObject({ code: "USAGE", message: expect.stringContaining(what) });
     expect(runner.calls).toEqual([]);
   });
+
+  test("refuses without macOS's own LibreSSL, whose TLS the printer answers", async () => {
+    const gone = mac();
+    gone.existing.delete("/usr/bin/openssl");
+    expect(await refusal(gone)).toMatchObject({
+      code: "CAMERA_NO_LIBRESSL",
+      message: "/usr/bin/openssl isn't there",
+      hint: expect.stringContaining("LibreSSL"),
+    });
+    expect((await refusal(mac({ openssl: "OpenSSL 3.6.4 1 Oct 2026\n" }))).message).toBe(
+      `/usr/bin/openssl isn't macOS's LibreSSL (it says "OpenSSL 3.6.4 1 Oct 2026")`,
+    );
+    const broken = new ExecError("/usr/bin/openssl", { code: 1, stdout: "", stderr: "" });
+    expect((await refusal(mac({ openssl: broken }))).message).toContain(`(it says "nothing")`);
+  });
 });
 
 describe("the access code", () => {
-  test("comes from the Keychain by its service, and goes only into ffmpeg's input URL", async () => {
+  test("comes from the Keychain by its service, and goes only into ffmpeg's input URL, on the loopback", async () => {
     const runner = mac();
     const r = await grabFrames(runner);
     expect(runner.calls[0]).toEqual({
@@ -131,11 +173,11 @@ describe("the access code", () => {
       timeoutMs: 15_000,
     });
     expect(JSON.stringify(r)).not.toContain(CODE);
-    // Of every program run and argument passed, only ffmpeg's -i URL holds it.
+    // Of every program run and argument passed, only ffmpeg's -i URL holds it: never s_client's.
     const holding = runner.calls.flatMap((c) => c.args.filter((a) => a.includes(CODE)));
-    expect(holding).toEqual([URL_WITH_CODE]);
-    const ffmpeg = runner.calls[1]?.args ?? [];
-    expect(ffmpeg[ffmpeg.indexOf("-i") + 1]).toBe(URL_WITH_CODE);
+    expect(holding).toHaveLength(1);
+    expect(holding[0]).toMatch(LOOPBACK);
+    expect(inputs(runner)).toEqual(holding);
   });
 
   test("is URL-encoded in the URL, and redacted raw and encoded", async () => {
@@ -145,9 +187,7 @@ describe("the access code", () => {
       grab: failed(`weird a%2Fb%40c%3Ad and ${odd} and rtsps://bblp:x@h/`),
     });
     const e = await grabFrames(runner).catch((x: BsmError) => x);
-    expect(runner.calls[1]?.args).toContain(
-      `rtsps://bblp:${encodeURIComponent(odd)}@${HOST}:322/streaming/live/1`,
-    );
+    expect(inputs(runner)[0]).toContain(`rtsp://bblp:${encodeURIComponent(odd)}@127.0.0.1:`);
     expect(JSON.stringify(e)).not.toContain(odd);
     expect(JSON.stringify(e)).not.toContain(encodeURIComponent(odd));
   });
@@ -180,7 +220,7 @@ describe("the access code", () => {
 });
 
 describe("grabFrames", () => {
-  test("takes one frame over TCP, with a short timeout, into a JPEG, and says when", async () => {
+  test("takes one frame from the relay over TCP, with a short timeout, into a JPEG, and says when", async () => {
     const runner = mac();
     const r = await grabFrames(runner);
     expect(r).toEqual({
@@ -189,36 +229,43 @@ describe("grabFrames", () => {
       stopped: null,
       note: "Live from the printer's own camera, one frame, taken at the times given (this Mac's local time).",
     });
-    expect(runner.calls[1]).toEqual({
-      cmd: "/opt/homebrew/bin/ffmpeg",
-      args: [
-        "-hide_banner",
-        "-loglevel",
-        "error",
-        "-nostdin",
-        "-rtsp_transport",
-        "tcp",
-        "-timeout",
-        "5000000",
-        "-i",
-        URL_WITH_CODE,
-        "-frames:v",
-        "1",
-        "-q:v",
-        "3",
-        "-y",
-        "/tmp/bsm/t1.jpg",
-      ],
-      timeoutMs: 20_000,
-    });
+    const ffmpeg = runner.calls.find((c) => c.cmd === "/opt/homebrew/bin/ffmpeg");
+    expect(ffmpeg?.args).toEqual([
+      "-hide_banner",
+      "-loglevel",
+      "error",
+      "-nostdin",
+      "-rtsp_transport",
+      "tcp",
+      "-timeout",
+      "5000000",
+      "-i",
+      expect.stringMatching(LOOPBACK),
+      "-frames:v",
+      "1",
+      "-q:v",
+      "3",
+      "-y",
+      "/tmp/bsm/t1.jpg",
+    ]);
+    expect(ffmpeg?.timeoutMs).toBe(20_000);
+    expect(runner.calls.find((c) => c.cmd === "/usr/bin/openssl")?.args).toEqual(["version"]);
     expect(runner.slept).toEqual([]);
+  });
+
+  test("closes each frame's relay after it", async () => {
+    const runner = mac();
+    await grabFrames(runner, { frames: 2 });
+    const ports = inputs(runner).map((u) => Number(LOOPBACK.exec(u)?.[1]));
+    expect(ports).toHaveLength(2);
+    for (const port of ports) expect(await listening(port)).toBe(false);
   });
 
   test("runs the PATH's ffmpeg when none is where Homebrew or MacPorts put it", async () => {
     const runner = mac();
     runner.existing.delete("/opt/homebrew/bin/ffmpeg");
     const e = await refusal(runner);
-    expect(runner.calls[1]?.cmd).toBe("ffmpeg");
+    expect(runner.calls.at(-1)?.cmd).toBe("ffmpeg");
     expect(e.code).toBe("CAMERA_FAILED"); // the fake machine has no such program
   });
 
@@ -232,7 +279,8 @@ describe("grabFrames", () => {
     ]);
     // Each grab took 1.5 s: the waits make up the rest.
     expect(runner.slept).toEqual([28_500, 28_500]);
-    expect(runner.calls.filter((c) => c.cmd.endsWith("ffmpeg"))).toHaveLength(3);
+    expect(inputs(runner)).toHaveLength(3);
+    expect(new Set(inputs(runner)).size).toBe(3); // a relay, and a port, for each
     expect(r.note).toContain("3 frames");
   });
 
@@ -268,8 +316,8 @@ describe("grabFrames", () => {
     ["a wrong path", failed(FFMPEG_SAID.notFound), "CAMERA_FAILED", "404 Not Found"],
     ["nothing said", failed(""), "CAMERA_FAILED", `couldn't take a frame from ${HOST}:322`],
     ["no frame written", undefined, "CAMERA_FAILED", "it wrote no frame"],
-    ["an error of its own", () => new Error(`boom ${URL_WITH_CODE}`), "CAMERA_FAILED", "boom rtsps://***@"],
-  ])("maps ffmpeg's failure (%s) to %s, the code redacted", async (_what, grab, code, words) => {
+    ["an error of its own", () => new Error(`boom ${SOME_URL}`), "CAMERA_FAILED", "boom rtsp://***@"],
+  ])("maps ffmpeg's failure (%s) to its code, the code redacted", async (_what, grab, code, words) => {
     // Without a failure, ffmpeg exits 0 but writes no frame.
     const runner = grab === undefined ? mac({ writes: false }) : mac({ grab });
     const e = await refusal(runner);
@@ -280,12 +328,81 @@ describe("grabFrames", () => {
   });
 });
 
+/**
+ * ffmpeg played by the test: it connects to the relay named in its -i URL and sends one request, as ffmpeg does,
+ * then waits for an answer and exits (0 with a frame written when the relay answered, 1 otherwise).
+ */
+function viaRelay(runner: FakeRunner, method: string) {
+  const exec = runner.exec.bind(runner);
+  return async (cmd: string, args: readonly string[], timeoutMs?: number): Promise<string> => {
+    if (!cmd.endsWith("ffmpeg")) return exec(cmd, args, timeoutMs);
+    runner.calls.push({ cmd, args, timeoutMs });
+    const url = args[args.indexOf("-i") + 1] as string;
+    const port = Number(LOOPBACK.exec(url)?.[1] ?? /127\.0\.0\.1:(\d+)/.exec(url)?.[1]);
+    const answer = await new Promise<string>((resolve) => {
+      const s = connect(port, "127.0.0.1", () =>
+        s.write(`${method} rtsp://127.0.0.1:${port}/streaming/live/1 RTSP/1.0\r\nCSeq: 1\r\n\r\n`),
+      );
+      let got = "";
+      s.on("data", (b) => {
+        got += b.toString("latin1");
+        if (got.includes("\r\n\r\n")) s.end();
+      });
+      s.on("close", () => resolve(got));
+      s.on("error", () => resolve(got));
+    });
+    if (answer === "")
+      throw new ExecError(cmd, { code: 1, stdout: "", stderr: "Error opening input files: End of file\n" });
+    runner.existing.add(args.at(-1) as string);
+    return "";
+  };
+}
+
+describe("through the relay", () => {
+  test("ffmpeg's requests reach the printer rewritten to rtsps://, through macOS's s_client, and back", async () => {
+    const runner = mac();
+    let printer: FakeChild | undefined;
+    let heard = "";
+    runner.onSpawn = (child) => {
+      printer = child;
+      child.stdin.on("data", (b: Buffer) => {
+        heard += b.toString("latin1");
+        child.stdout.write("RTSP/1.0 200 OK\r\nCSeq: 1\r\nPublic: OPTIONS, DESCRIBE\r\n\r\n");
+      });
+    };
+    runner.exec = viaRelay(runner, "OPTIONS");
+    const r = await grabFrames(runner);
+    expect(r.frames).toHaveLength(1);
+    expect(runner.spawned.map((s) => [s.cmd, ...s.args])).toEqual([
+      ["/usr/bin/openssl", "s_client", "-quiet", "-connect", `${HOST}:322`],
+    ]);
+    expect(heard).toBe(`OPTIONS rtsps://${HOST}:322/streaming/live/1 RTSP/1.0\r\nCSeq: 1\r\n\r\n`);
+    expect(heard).not.toContain(CODE);
+    // Torn down after the frame: its s_client killed.
+    expect(printer?.killed).toBe(true);
+  });
+
+  test("a printer that never answers TLS is unreachable, in s_client's words", async () => {
+    const runner = mac();
+    runner.onSpawn = (child) => {
+      child.stderr.write("connect: Operation timed out\nconnect:errno=60\n");
+      setTimeout(() => child.exit(1), 5);
+    };
+    runner.exec = viaRelay(runner, "OPTIONS");
+    const e = await refusal(runner);
+    expect(e).toMatchObject({
+      code: "CAMERA_UNREACHABLE",
+      message: `the printer's camera at ${HOST}:322 didn't answer: no TLS answer from ${HOST}:322 (connect:errno=60)`,
+    });
+  });
+});
+
 describe("redact", () => {
   test("takes out a URL's credentials and the code, raw or encoded", () => {
-    expect(redact(`x ${URL_WITH_CODE} y ${CODE}`, CODE)).toBe(
-      `x rtsps://***@${HOST}:322/streaming/live/1 y ***`,
+    expect(redact(`x ${SOME_URL} y ${CODE}`, CODE)).toBe(
+      "x rtsp://***@127.0.0.1:50123/streaming/live/1 y ***",
     );
-    expect(redact("rtsp://user:pw@h/ and a%2Fb", "a/b")).toBe("rtsp://***@h/ and ***");
+    expect(redact("rtsps://user:pw@h/ and a%2Fb", "a/b")).toBe("rtsps://***@h/ and ***");
     expect(redact("nothing", "")).toBe("nothing");
   });
 });

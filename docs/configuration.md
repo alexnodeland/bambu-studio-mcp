@@ -99,20 +99,22 @@ The folder holds pictures of your window and camera. Delete it whenever nothing 
 
 These aren't settable from the CLI or the MCP server.
 
-| What                                                                                                       | Value                                                                   |
-| ---------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
-| Where Bambu Studio is                                                                                      | `/Applications/BambuStudio.app`                                         |
-| How long a preview stays good for `send`                                                                   | 10 minutes                                                              |
-| How long `slice` waits for the plate                                                                       | 10 minutes, looking every 2 seconds                                     |
-| How long `open` waits for the project's window                                                             | 2 minutes                                                               |
-| How long `preview` waits for the Send print job dialog                                                     | 15 seconds                                                              |
-| How long `send` waits for the dialog to close after its click, and for a job it shows downloading to start | 90 seconds, looking every 2 seconds                                     |
-| How long the Mac dialog waits for an answer                                                                | 120 seconds, then it counts as no                                       |
-| How long bringing a window forward may take                                                                | 3 seconds                                                               |
-| How deep `find-project` searches each folder                                                               | 4 levels                                                                |
-| How long `find-project` may take to list the folders                                                       | 60 seconds                                                              |
-| Where Bambu Studio keeps its recent projects                                                               | `~/Library/Application Support/BambuStudio/BambuStudio.conf`, read only |
-| How long `camera` waits on the stream, and for one frame in all                                            | 5 seconds without data, 20 seconds per frame                            |
-| How many frames `camera` takes, and over how long                                                          | Up to 10, over up to 300 seconds                                        |
+| What                                                                                                       | Value                                                                                      |
+| ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| Where Bambu Studio is                                                                                      | `/Applications/BambuStudio.app`                                                            |
+| How long a preview stays good for `send`                                                                   | 10 minutes                                                                                 |
+| How long `slice` waits for the plate                                                                       | 10 minutes, looking every 2 seconds                                                        |
+| How long `open` waits for the project's window                                                             | 2 minutes                                                                                  |
+| How long `preview` waits for the Send print job dialog                                                     | 15 seconds                                                                                 |
+| How long `send` waits for the dialog to close after its click, and for a job it shows downloading to start | 90 seconds, looking every 2 seconds                                                        |
+| How long the Mac dialog waits for an answer                                                                | 120 seconds, then it counts as no                                                          |
+| How long bringing a window forward may take                                                                | 3 seconds                                                                                  |
+| How deep `find-project` searches each folder                                                               | 4 levels                                                                                   |
+| How long `find-project` may take to list the folders                                                       | 60 seconds                                                                                 |
+| Where Bambu Studio keeps its recent projects                                                               | `~/Library/Application Support/BambuStudio/BambuStudio.conf`, read only                    |
+| How long `camera` waits on the stream, and for one frame in all                                            | 5 seconds without data, 20 seconds per frame                                               |
+| How long `camera`'s relay keeps a silent connection, and lasts in all                                      | 10 seconds, 30 seconds                                                                     |
+| Which TLS `camera` uses                                                                                    | `/usr/bin/openssl`, macOS's LibreSSL ([How it works](how-it-works.md#the-printers-camera)) |
+| How many frames `camera` takes, and over how long                                                          | Up to 10, over up to 300 seconds                                                           |
 
 Code that uses the package as a library can pass some of them to `Studio.create()`: `sliceTimeoutMs`, `pollMs`, `previewTtlMs`, `stateDir` and `studioApp`. See `StudioOptions` in [`src/studio.ts`](../src/studio.ts).

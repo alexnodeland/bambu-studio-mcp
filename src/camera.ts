@@ -1,4 +1,5 @@
 import { BsmError } from "./errors.js";
+import { LIBRESSL, startRelay } from "./relay.js";
 import { ExecError, type Runner } from "./runner.js";
 
 /**
@@ -7,8 +8,12 @@ import { ExecError, type Runner } from "./runner.js";
  * code. Nothing is clicked and nothing on the printer changes: each frame is one short connection, which takes one
  * picture and closes, so another viewer (Home Assistant, say) keeps its own.
  *
+ * ffmpeg can't speak to the printer's TLS itself (src/relay.ts says why): it reads plain RTSP from a loopback relay,
+ * opened for each frame and closed after it, whose TLS is macOS's own openssl.
+ *
  * The access code is read from the macOS Keychain at the moment it is needed, never from an argument or the
- * environment, and goes nowhere but into ffmpeg's input URL. Everything ffmpeg says is redacted before it is shown.
+ * environment, and goes nowhere but into ffmpeg's input URL, on the loopback. Everything ffmpeg says is redacted
+ * before it is shown.
  */
 
 /** The printer's IP address or host name. Set by a person, in the environment. */
@@ -130,8 +135,28 @@ export function localTime(ms: number): string {
   return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}:${two(d.getSeconds())}`;
 }
 
-/** A failed grab as one of the camera's error codes, with ffmpeg's own words, redacted. */
-function grabError(e: unknown, code: string, where: string): BsmError {
+/**
+ * macOS's own openssl, which must be LibreSSL: the printer's TLS doesn't answer current OpenSSL. A Mac always has
+ * it; its absence, or another openssl in its place, is refused rather than tried.
+ */
+async function checkLibreSsl(runner: Runner): Promise<void> {
+  const hint =
+    "The camera needs macOS's own /usr/bin/openssl (LibreSSL): the printer's TLS doesn't answer OpenSSL's.";
+  if (!runner.exists(LIBRESSL)) {
+    throw new BsmError("CAMERA_NO_LIBRESSL", `${LIBRESSL} isn't there`, hint);
+  }
+  const version = (await runner.exec(LIBRESSL, ["version"], 10_000).catch(() => "")).trim();
+  if (!/^LibreSSL\b/.test(version)) {
+    throw new BsmError(
+      "CAMERA_NO_LIBRESSL",
+      `${LIBRESSL} isn't macOS's LibreSSL (it says "${version || "nothing"}")`,
+      hint,
+    );
+  }
+}
+
+/** A failed grab as one of the camera's error codes, with ffmpeg's own words, redacted, or the relay's. */
+function grabError(e: unknown, code: string, where: string, relay: string | null): BsmError {
   const failure = e instanceof ExecError ? e.failure : { code: "error", stderr: String(e) };
   if (failure.code === "ENOENT") {
     return new BsmError(
@@ -156,12 +181,13 @@ function grabError(e: unknown, code: string, where: string): BsmError {
     );
   }
   if (
+    relay !== null ||
     failure.code === null ||
     /timed out|refused|unreachable|no route|host is down|resolve|not known/i.test(said)
   ) {
     return new BsmError(
       "CAMERA_UNREACHABLE",
-      `the printer's camera at ${where} didn't answer${detail || " in time"}`,
+      `the printer's camera at ${where} didn't answer${relay === null ? detail || " in time" : `: ${relay}`}`,
       "Check the printer is on and on this network, and LAN Only Liveview is on in its settings. A P1 or A1-class printer has no RTSPS stream on port 322: those aren't supported.",
     );
   }
@@ -193,8 +219,8 @@ export async function grabFrames(runner: Runner, request: CameraRequest = {}): P
   }
   const config = cameraConfig(runner);
   const code = await accessCode(runner, config.service);
+  await checkLibreSsl(runner);
   const where = `${config.host}:${config.port}`;
-  const url = `rtsps://bblp:${encodeURIComponent(code)}@${config.host}:${config.port}${config.path}`;
   const ffmpeg = ffmpegPath(runner);
   const start = runner.now();
   const taken: CameraFrame[] = [];
@@ -203,6 +229,9 @@ export async function grabFrames(runner: Runner, request: CameraRequest = {}): P
     const due = frames === 1 ? start : start + (k * seconds * 1000) / (frames - 1);
     if (due > runner.now()) await runner.sleep(due - runner.now());
     const out = runner.tempFile(".jpg");
+    // A relay for this frame alone, closed after it with its s_client.
+    const relay = await startRelay(runner, { host: config.host, port: config.port });
+    const url = `rtsp://bblp:${encodeURIComponent(code)}@127.0.0.1:${relay.port}${config.path}`;
     try {
       await runner.exec(
         ffmpeg,
@@ -229,11 +258,13 @@ export async function grabFrames(runner: Runner, request: CameraRequest = {}): P
       if (!runner.exists(out))
         throw new ExecError("ffmpeg", { code: 0, stdout: "", stderr: "it wrote no frame" });
     } catch (e) {
-      const error = grabError(e, code, where);
+      const error = grabError(e, code, where, relay.failure());
+      await relay.close();
       if (taken.length === 0) throw error;
       stopped = `${error.code}: ${error.message}`;
       break;
     }
+    await relay.close();
     taken.push({ capturedAt: localTime(runner.now()), image: out });
   }
   return {

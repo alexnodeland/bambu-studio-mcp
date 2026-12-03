@@ -26,9 +26,10 @@ The camera's play button is drawn just above the print's own pause and stop cont
 `camera` reads the printer's RTSPS stream with its **access code**, the same code that opens the printer's other local services to anyone on your network who has it. With the code, a program on the LAN can watch the camera and connect to the printer's local services (MQTT on port 8883, FTPS on port 990): read its status and its files, and, as far as its firmware and mode allow (LAN-only or Developer mode), upload files and start, pause or stop prints. Treat it like a password. This tool uses it for the camera stream and nothing else.
 
 - **The Keychain only.** The code is read from the macOS Keychain when a frame is taken (`security find-generic-password -s <service> -w`). It is never taken from an environment variable, an argument or a file, and the tool keeps no copy.
-- **Only ffmpeg gets it**, inside its input URL. Nothing the tool returns, reports or shows contains it: ffmpeg's messages are redacted (the URL's credentials and the code, raw or encoded) before they become an error or a note.
-- **The process list.** While ffmpeg runs, seconds per frame, its arguments can be seen with `ps` by every user of this Mac, and the URL with the code is one of them. On a Mac with one user, that is you. On a shared Mac, don't set the camera up.
-- **Read-only.** Each frame is one connection that takes one frame and closes. The tool sends the printer no command, and the MCP tool is marked read-only.
+- **Only ffmpeg gets it**, inside its input URL, which points at a relay on this Mac's loopback. Nothing the tool returns, reports or shows contains it: ffmpeg's messages are redacted (the URL's credentials and the code, raw or encoded) before they become an error or a note.
+- **Only Digest hashes travel.** The printer's server asks for Digest authentication. ffmpeg answers with a hash made from the code, never the code itself, and that hash is all that crosses the loopback, the relay, and the TLS link to the printer. The relay's `/usr/bin/openssl s_client` is given only the printer's address.
+- **The process list.** While ffmpeg runs, seconds per frame, its arguments can be seen with `ps` by every user of this Mac, and the loopback URL with the code is one of them. On a Mac with one user, that is you. On a shared Mac, don't set the camera up.
+- **Read-only.** Each frame is one connection that takes one frame and closes, with its relay. The tool sends the printer no command, and the MCP tool is marked read-only.
 
 ## What it can't do
 

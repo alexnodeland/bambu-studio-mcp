@@ -1,9 +1,10 @@
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync } from "node:fs";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import type { Readable, Writable } from "node:stream";
 
 export interface ExecFailure {
   code: number | string | null;
@@ -23,6 +24,16 @@ export class ExecError extends Error {
   }
 }
 
+/** A program running with its stdin, stdout and stderr piped, for streaming (see Runner.spawn). */
+export interface Child {
+  readonly stdin: Writable;
+  readonly stdout: Readable;
+  readonly stderr: Readable;
+  kill(): void;
+  /** Called once, when it has exited or couldn't start: with its exit code, or null when it was killed or never ran. */
+  onExit(listener: (code: number | null) => void): void;
+}
+
 /**
  * Everything this tool does to the machine goes through here: running a program, files, the clock.
  * The tests replace it, which is how every line of src/ is covered without a Mac or a printer.
@@ -30,6 +41,8 @@ export class ExecError extends Error {
 export interface Runner {
   /** Run a program with arguments (never through a shell) and return its stdout. */
   exec(cmd: string, args: readonly string[], timeoutMs?: number): Promise<string>;
+  /** Start a program (never through a shell) whose input and output stream while it runs. */
+  spawn(cmd: string, args: readonly string[]): Child;
   readText(path: string): Promise<string>;
   readBytes(path: string): Promise<Uint8Array>;
   writeText(path: string, text: string): Promise<void>;
@@ -41,6 +54,8 @@ export interface Runner {
   now(): number;
   env(name: string): string | undefined;
 }
+
+function ignore(): void {}
 
 export function defaultStateDir(): string {
   return join(tmpdir(), "bambu-studio-mcp");
@@ -64,6 +79,27 @@ export function nodeRunner(dir: string = defaultStateDir()): Runner {
           },
         );
       }),
+    spawn: (cmd, args) => {
+      const p = spawn(cmd, [...args], { stdio: ["pipe", "pipe", "pipe"] });
+      // Settled once: by its exit, or by "error" when it can't start (ENOENT), whichever comes first.
+      const finished = new Promise<number | null>((resolve) => {
+        p.once("exit", resolve);
+        p.once("error", () => resolve(null));
+      });
+      // Writing to a program that has exited fails with EPIPE: its exit tells the caller.
+      p.stdin.on("error", ignore);
+      return {
+        stdin: p.stdin,
+        stdout: p.stdout,
+        stderr: p.stderr,
+        kill: () => {
+          p.kill();
+        },
+        onExit: (f) => {
+          void finished.then(f);
+        },
+      };
+    },
     readText: (path) => readFile(path, "utf8"),
     readBytes: async (path) => new Uint8Array(await readFile(path)),
     writeText: async (path, text) => {

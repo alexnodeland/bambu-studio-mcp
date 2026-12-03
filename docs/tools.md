@@ -368,7 +368,12 @@ Live frames from the printer's own camera, read straight from its stream on your
 
 - **Takes:** `frames`, 1 to 10 (default 1); `seconds`, 0 to 300, to spread them over: the first frame now, the last at `seconds`, the rest evenly between (default 0, one after another). With one frame, `seconds` is ignored. The CLI takes `--frames` and `--seconds`.
 - **Needs:** a person's setup ([Configuration](configuration.md#the-printers-camera)): `BAMBU_STUDIO_MCP_CAMERA_HOST`, and the printer's access code in the macOS Keychain. ffmpeg, from Homebrew (`brew install ffmpeg`), found in `/opt/homebrew/bin`, `/usr/local/bin` or `/opt/local/bin`, else on the `PATH`.
-- **Does:** reads the access code from the Keychain (`security find-generic-password -s <service> -w`). Then, for each frame, it runs ffmpeg once: `rtsps://bblp:<code>@<host>:322/streaming/live/1` over TCP, with a 5-second socket timeout and 20 seconds in all, takes one frame as a JPEG, and closes. Each frame is its own short connection, so another viewer of the stream, such as Home Assistant, keeps its own.
+- **Does:** checks that `/usr/bin/openssl` is macOS's own LibreSSL, and reads the access code from the Keychain (`security find-generic-password -s <service> -w`). Then, for each frame:
+  1. It opens a relay on `127.0.0.1`, on a free port, to the printer's `<host>:322` ([How it works](how-it-works.md#the-printers-camera) says why).
+  2. It runs ffmpeg once on `rtsp://bblp:<code>@127.0.0.1:<relay port>/streaming/live/1`, over TCP, with a 5-second socket timeout and 20 seconds in all. ffmpeg takes one frame as a JPEG and disconnects.
+  3. It closes the relay, its connection and its `s_client`. A relay connection with no data for 10 seconds is closed, and a relay closes itself after 30 seconds whatever happens.
+
+  Each frame is its own short connection, so another viewer of the stream, such as Home Assistant, keeps its own.
 - **Returns:** `host`; `frames`, each with `capturedAt` (when it was taken, by this Mac's clock, in its local time: `2026-12-02 18:40:12`) and `image` (a JPEG path; over MCP, each frame also comes as an image); `stopped`, `null`, or why a later frame failed (the frames before it are kept); and `note`.
 
   ```json
@@ -383,9 +388,11 @@ Live frames from the printer's own camera, read straight from its stream on your
   }
   ```
 
-- **Refuses** before connecting: `USAGE` for frames or seconds out of range, or a port that isn't one; `CAMERA_NOT_CONFIGURED` without a host; `CAMERA_UNSUPPORTED` for port 6000 (a P1 or A1); `CAMERA_NO_ACCESS_CODE` when the Keychain has no code, or an empty one, under its service. Then, from the first frame: `CAMERA_UNREACHABLE` when the printer doesn't answer (refused, timed out, unknown host); `CAMERA_AUTH` when it refuses the access code (401); `CAMERA_NO_FFMPEG`; `CAMERA_FAILED` for anything else ffmpeg says, such as a wrong path (404).
+- **Refuses** before connecting: `USAGE` for frames or seconds out of range, or a port that isn't one; `CAMERA_NOT_CONFIGURED` without a host; `CAMERA_UNSUPPORTED` for port 6000 (a P1 or A1); `CAMERA_NO_ACCESS_CODE` when the Keychain has no code, or an empty one, under its service. Then, from the first frame: `CAMERA_UNREACHABLE` when the printer doesn't answer (refused, timed out, unknown host); `CAMERA_AUTH` when it refuses the access code (401); `CAMERA_NO_FFMPEG`; `CAMERA_NO_LIBRESSL` when `/usr/bin/openssl` is missing or isn't LibreSSL; `CAMERA_FAILED` for anything else ffmpeg says, such as a wrong path (404).
 
-The access code never appears in what the tool returns or reports. Everything ffmpeg says is redacted first: the URL's credentials and the code itself, raw or URL-encoded. While ffmpeg runs, seconds per frame, its arguments, the URL with the code among them, can be seen in the process list by other users of this Mac ([Safety](safety.md#the-printers-camera-on-your-network)).
+The access code never appears in what the tool returns or reports. Everything ffmpeg says is redacted first: the URL's credentials and the code itself, raw or URL-encoded. The code never crosses the loopback or the network: only Digest hashes made from it do. It is in ffmpeg's loopback URL, which other users of this Mac can see in the process list while ffmpeg runs, seconds per frame ([Safety](safety.md#the-printers-camera-on-your-network)).
+
+Proven live on 2026-12-02 against an X2D: a 1920×1080 frame in about 2.7 seconds, and three frames over ten seconds, with nothing left running after.
 
 `snapshot` reads Bambu Studio's own camera panel instead, which may show an old still. When the camera is set up, its `camera.note` points here.
 

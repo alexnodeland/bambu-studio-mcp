@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
+import { PassThrough } from "node:stream";
 import type { OsaLike } from "../src/osa.js";
-import type { Runner } from "../src/runner.js";
+import type { Child, Runner } from "../src/runner.js";
 import type { Rgb, ScreenLike } from "../src/screen.js";
 import type { Box, Instance, OcrItem, Rect } from "../src/types.js";
 
@@ -30,6 +31,31 @@ export const GREY: Rgb = [59, 60, 64];
 
 type Answer = string | Error | ((cmd: string, args: readonly string[]) => string | Error);
 
+/** A program run by spawn, scripted: its streams are in-memory, and a test ends it with exit(). */
+export class FakeChild implements Child {
+  readonly stdin = new PassThrough();
+  readonly stdout = new PassThrough();
+  readonly stderr = new PassThrough();
+  killed = false;
+  private readonly listeners: Array<(code: number | null) => void> = [];
+  private exited = false;
+
+  kill(): void {
+    this.killed = true;
+    this.exit(null);
+  }
+
+  exit(code: number | null): void {
+    if (this.exited) return;
+    this.exited = true;
+    for (const f of this.listeners) f(code);
+  }
+
+  onExit(listener: (code: number | null) => void): void {
+    this.listeners.push(listener);
+  }
+}
+
 /** A Runner with a scripted machine behind it: no processes, an in-memory filesystem, a clock that sleeps instantly. */
 export class FakeRunner implements Runner {
   readonly calls: Array<{ cmd: string; args: readonly string[]; timeoutMs: number | undefined }> = [];
@@ -37,6 +63,9 @@ export class FakeRunner implements Runner {
   readonly existing = new Set<string>();
   readonly slept: number[] = [];
   readonly envs: Record<string, string | undefined> = {};
+  readonly spawned: Array<{ cmd: string; args: readonly string[]; child: FakeChild }> = [];
+  /** Called with each program spawned, to play its part. */
+  onSpawn: ((child: FakeChild) => void) | null = null;
   clock = 1_000_000;
   private temp = 0;
 
@@ -49,6 +78,13 @@ export class FakeRunner implements Runner {
     if (r === undefined) throw new Error(`unexpected exec ${cmd}`);
     if (r instanceof Error) throw r;
     return r;
+  }
+
+  spawn(cmd: string, args: readonly string[]): Child {
+    const child = new FakeChild();
+    this.spawned.push({ cmd, args, child });
+    this.onSpawn?.(child);
+    return child;
   }
 
   async readText(path: string): Promise<string> {

@@ -31,6 +31,7 @@ export type ErrorCode =
   | "CAMERA_UNREACHABLE"
   | "CAMERA_AUTH"
   | "CAMERA_NO_FFMPEG"
+  | "CAMERA_NO_LIBRESSL"
   | "CAMERA_FAILED";
 
 const SCRIPT_CODES: ReadonlySet<string> = new Set([

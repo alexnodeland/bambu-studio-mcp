@@ -130,7 +130,7 @@ export function createServer(studio: StudioLike, options: ServerOptions = { conf
     "bambu_camera",
     {
       title: "Printer camera (live, over the LAN)",
-      description: `Live frames from the printer's own camera, read straight from its RTSPS stream on the LAN with ffmpeg (X1, X2D and H2D-class printers, with LAN Only Liveview on; not P1 or A1). Clicks nothing, and doesn't need Bambu Studio. Each frame is one short connection; with \`frames\` above 1 they are spread over \`seconds\`, the first now and the last then, for watching the first layers. Returns each frame with when it was taken (this Mac's local time). Needs the person to have set it up: refuses with CAMERA_NOT_CONFIGURED otherwise, and then bambu_snapshot reads Bambu Studio's camera panel instead.`,
+      description: `Live frames from the printer's own camera, read from its RTSPS stream on the LAN with ffmpeg, through a loopback relay whose TLS is macOS's own openssl (X1, X2D and H2D-class printers, with LAN Only Liveview on; not P1 or A1). Clicks nothing, and doesn't need Bambu Studio. Each frame is one short connection; with \`frames\` above 1 they are spread over \`seconds\`, the first now and the last then, for watching the first layers. Returns each frame with when it was taken (this Mac's local time). Needs the person to have set it up: refuses with CAMERA_NOT_CONFIGURED otherwise, and then bambu_snapshot reads Bambu Studio's camera panel instead.`,
       inputSchema: {
         frames: z
           .number()

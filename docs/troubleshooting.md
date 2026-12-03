@@ -79,6 +79,8 @@ Bambu Studio stops the live view after a while and shows a still. `snapshot` pre
 - **`CAMERA_AUTH`:** the code is wrong, or the printer changed it. Read it again on the printer's screen and store it with `-U`.
 - **`CAMERA_UNREACHABLE`:** check that the printer is on and on this network, that its address is right, and that LAN Only Liveview is on. A P1 or A1 has no stream on port 322.
 - **`CAMERA_NO_FFMPEG`:** `brew install ffmpeg`. An MCP client may run the server with a short `PATH`: the tool also looks in Homebrew's and MacPorts' folders.
+- **`CAMERA_NO_LIBRESSL`:** the camera's TLS goes through macOS's own `/usr/bin/openssl`, which is LibreSSL. The printer doesn't answer OpenSSL, so Homebrew's `openssl` can't stand in for it ([How it works](how-it-works.md#the-printers-camera)).
+- **`CAMERA_UNREACHABLE` with "no TLS answer":** `s_client` couldn't reach the printer, or the printer didn't answer its TLS. The words in brackets are `s_client`'s own.
 
 ### `camera` stopped partway
 
