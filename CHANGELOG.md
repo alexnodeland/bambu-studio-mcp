@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.0](https://github.com/alexnodeland/bambu-studio-mcp/compare/bambu-studio-mcp-v0.7.0...bambu-studio-mcp-v0.8.0) (2026-12-03)
+
+
+### Features
+
+* status reads the Device tab from Bambu Studio's accessibility tree first, field by field, with text recognition as the fallback and each field's source ([#26](https://github.com/alexnodeland/bambu-studio-mcp/issues/26)) ([12a7bb4](https://github.com/alexnodeland/bambu-studio-mcp/commit/12a7bb499d4cdae848d6890ea0541ec8b3669ff0))
+
 ## [0.7.0](https://github.com/alexnodeland/bambu-studio-mcp/compare/bambu-studio-mcp-v0.6.0...bambu-studio-mcp-v0.7.0) (2026-12-03)
 
 
