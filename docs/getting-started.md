@@ -55,16 +55,16 @@ Quit and reopen the app after allowing it, then run `doctor` again from it. Its 
 
 ## 3. Add it to your client
 
-### Claude Code, with the fabrication plugin
+### Claude Code, with the workshop plugin
 
-The [fabrication](https://github.com/alexnodeland/fabrication) plugin marketplace bundles this server with skills for designing, slicing and printing parts, and a hook that stops an agent from skipping a confirmation. It is the easy path for Claude Code users:
+The [workshop](https://github.com/alexnodeland/workshop) plugin marketplace bundles this server with skills for designing, slicing and printing parts, and a hook that stops an agent from skipping a confirmation. It is the easy path for Claude Code users:
 
 ```sh
-claude plugin marketplace add alexnodeland/fabrication
-claude plugin install fabrication@fabrication
+claude plugin marketplace add alexnodeland/workshop
+claude plugin install workshop@workshop
 ```
 
-Or, inside Claude Code, `/plugin marketplace add alexnodeland/fabrication`, then `/plugin install fabrication@fabrication`.
+Or, inside Claude Code, `/plugin marketplace add alexnodeland/workshop`, then `/plugin install workshop@workshop`.
 
 The plugin runs the server with `BAMBU_STUDIO_MCP_CONFIRM=client`, so Claude Code's own prompt is the confirmation for each send ([Safety](safety.md#a-person-confirms)).
 

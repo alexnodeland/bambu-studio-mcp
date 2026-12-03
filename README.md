@@ -157,11 +157,11 @@ You need macOS, with Bambu Studio in `/Applications`, signed in, showing your pr
 npx -y bambu-studio-mcp doctor
 ```
 
-**In Claude Code, the easy way:** the [fabrication](https://github.com/alexnodeland/fabrication) plugin marketplace bundles this server with skills for designing, slicing and printing parts, and a hook that keeps every print a person's call.
+**In Claude Code, the easy way:** the [workshop](https://github.com/alexnodeland/workshop) plugin marketplace bundles this server with skills for designing, slicing and printing parts, and a hook that keeps every print a person's call.
 
 ```sh
-claude plugin marketplace add alexnodeland/fabrication
-claude plugin install fabrication@fabrication
+claude plugin marketplace add alexnodeland/workshop
+claude plugin install workshop@workshop
 ```
 
 **In Claude Code, on its own:**

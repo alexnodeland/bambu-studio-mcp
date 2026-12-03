@@ -100,7 +100,7 @@ macOS may ask once whether the app that runs the tool may read Desktop, Document
 
 ### A project sliced by the command-line slicer opens on stock settings
 
-Bambu Studio loads a project's own settings only when the file names them as changes from a stock preset, in `different_settings_to_system`. Bambu Studio's command-line slicer leaves that list empty, so the app opens the file on stock settings and quietly drops yours. The fabrication plugin's [keep-project-settings](https://github.com/alexnodeland/fabrication/tree/main/plugins/fabrication/skills/keep-project-settings) skill rewrites the list. Check the Send print job dialog's time and grams against what you expect before sending.
+Bambu Studio loads a project's own settings only when the file names them as changes from a stock preset, in `different_settings_to_system`. Bambu Studio's command-line slicer leaves that list empty, so the app opens the file on stock settings and quietly drops yours. The workshop plugin's [keep-project-settings](https://github.com/alexnodeland/workshop/tree/main/plugins/workshop/skills/keep-project-settings) skill rewrites the list. Check the Send print job dialog's time and grams against what you expect before sending.
 
 ## The server
 

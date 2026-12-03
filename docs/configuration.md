@@ -13,7 +13,7 @@ The first two change only `bambu-studio-mcp serve`. Both do the same thing: the 
 
 Any other value, or none, leaves the Mac dialog on. `bambu_send`'s description tells the client which way the server was started.
 
-Use `client` only where every call reaches a person: Claude Code, with someone at it. With any other client, leave both unset. The [fabrication plugin](https://github.com/alexnodeland/fabrication) sets `BAMBU_STUDIO_MCP_CONFIRM=client`, since it runs only in Claude Code.
+Use `client` only where every call reaches a person: Claude Code, with someone at it. With any other client, leave both unset. The [workshop plugin](https://github.com/alexnodeland/workshop) sets `BAMBU_STUDIO_MCP_CONFIRM=client`, since it runs only in Claude Code.
 
 The CLI ignores both. A CLI `send` asks in the Mac dialog unless a person passes `--yes`.
 

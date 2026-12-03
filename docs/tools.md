@@ -253,7 +253,7 @@ The colour to give a project filament so that Bambu Studio maps it to an AMS slo
 
 - **Refuses:** `USAGE` when `slot` isn't a slot name, before anything is read; `NOT_FOUND` when the Device tab shows no AMS panel, or the panel shows no such slot (a slot whose material isn't written on it can't be read). The message lists the slots it read.
 
-Then slice with that colour (the fabrication plugin's `slice.sh` takes it as `COLOUR`), and `preview` with `slots: ["A3"]` to check the dialog's mapping before any send. Whether the sampled colour wins Bambu Studio's matching hasn't been proven on a real send yet. It is the swatch's colour as drawn, in sRGB, so it should match the slot's own colour closely. A transparent filament's checkerboard reads as light grey.
+Then slice with that colour (the workshop plugin's `slice.sh` takes it as `COLOUR`), and `preview` with `slots: ["A3"]` to check the dialog's mapping before any send. Whether the sampled colour wins Bambu Studio's matching hasn't been proven on a real send yet. It is the swatch's colour as drawn, in sRGB, so it should match the slot's own colour closely. A transparent filament's checkerboard reads as light grey.
 
 ## send
 
