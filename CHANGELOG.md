@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.1](https://github.com/alexnodeland/bambu-studio-mcp/compare/bambu-studio-mcp-v0.8.0...bambu-studio-mcp-v0.8.1) (2026-12-15)
+
+
+### Bug Fixes
+
+* an idle printer with no job reads idle from the accessibility tree, so preview goes ahead ([#32](https://github.com/alexnodeland/bambu-studio-mcp/issues/32)) ([9c5e6ad](https://github.com/alexnodeland/bambu-studio-mcp/commit/9c5e6ad3448c78f0997166732cfe3c4e197f1d1c))
+
 ## [0.8.0](https://github.com/alexnodeland/bambu-studio-mcp/compare/bambu-studio-mcp-v0.7.0...bambu-studio-mcp-v0.8.0) (2026-12-03)
 
 
