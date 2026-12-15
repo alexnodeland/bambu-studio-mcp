@@ -1022,9 +1022,11 @@ export class Studio implements StudioLike {
     const view = await this.deviceView(at);
     let printer = parseDevice(view.items);
     // A printer with no job shows "N/A" where the words would say its state; only the accessibility tree tells
-    // that apart from a screen that couldn't be read (issue #29). A tree that can't be read leaves it unknown.
+    // that apart from a screen that couldn't be read (issue #29). Only that reading is taken from it: anything
+    // else the tree says, or a tree that can't be read, leaves the state unknown.
     if (printer.state === "unknown") {
-      printer = mergeDevice(printer, view.items, await this.deviceAx(at), at.window).status;
+      const merged = mergeDevice(printer, view.items, await this.deviceAx(at), at.window).status;
+      if (merged.state === "idle") printer = merged;
     }
     if (BUSY.has(printer.state)) throw busyError(printer);
 

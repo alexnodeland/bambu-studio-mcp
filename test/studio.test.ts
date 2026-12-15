@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vitest";
+import type { AxItem } from "../src/ax.js";
 import type { Rgb } from "../src/screen.js";
 import { cameraView, Studio, type StudioOptions, TESTED } from "../src/studio.js";
 import type { DeviceStatus, Instance, OcrItem, WebArea, WebItem } from "../src/types.js";
@@ -917,6 +918,20 @@ describe("preview", () => {
     expect(osa.named("click")).toEqual([]);
   });
 
+  test("takes nothing but idle from the tree: a cancel it shows, where the words say nothing, still refuses", async () => {
+    const items = axFixture("device-idle").items;
+    const canceled: AxItem = { ...(items[0] as AxItem), t: "The task was canceled.", x: 456, y: 960, w: 150 };
+    const { studio, osa, screen } = setup({
+      osa: { ...sendOsa, "ax-text": { complete: true, items: [...items, canceled] } },
+    });
+    screen.ocrQueue.push(fixture("device-idle"));
+    await expect(studio.preview()).rejects.toMatchObject({
+      code: "PRINTER_BUSY",
+      message: "can't confirm the printer is free: its Device tab shows no state",
+    });
+    expect(osa.named("ax-text")).toEqual([[11, "plate"]]);
+  });
+
   test("reads the tree only when the words say nothing", async () => {
     const { studio, osa, screen } = setup({ osa: { ...sendOsa, "ax-text": axFixture("device-idle") } });
     screen.ocrQueue.push(fixture("device-printing"));
@@ -1322,6 +1337,7 @@ describe("send", () => {
   test.each([
     ["printing", printing, "started"],
     ["another job", fixture("device-canceled"), "unconfirmed"],
+    ["still no job", fixture("device-idle"), "unconfirmed"],
     [
       "the same job, finished",
       printing.map((i) => (i.t === "Printing" ? { ...i, t: "Finished" } : i)),
