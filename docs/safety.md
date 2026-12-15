@@ -69,7 +69,7 @@ sequenceDiagram
     S-->>A: started, unconfirmed or not-sent
 ```
 
-1. **The printer is free.** `preview` reads Bambu Studio's Device tab first. It refuses with `PRINTER_BUSY` while the printer is printing, preparing or paused, and when the tab shows no state it can read: it fails closed. Then it opens nothing and returns no token. `send` takes only a token from a preview that found the printer idle, finished, canceled or failed.
+1. **The printer is free.** `preview` reads Bambu Studio's Device tab first. It refuses with `PRINTER_BUSY` while the printer is printing, preparing or paused, and when the tab shows no state it can read: it fails closed. A printer with no job shows N/A in place of a state; `preview` counts it idle only when the tab's accessibility tree shows it plainly: the progress panel says N/A for the job and the percentage and shows no stage, no pause or resume control is enabled, the stop control is there and disabled, and every heater's target is 0. Then it opens nothing and returns no token. `send` takes only a token from a preview that found the printer idle, finished, canceled or failed.
 2. **A fresh preview.** A token is good for ten minutes and one click.
 3. **The same dialog.** The Send print job dialog must still be open where it was. `send` reads it again and refuses with `MISMATCH` if anything differs from the preview: job, time, grams, printer, model, plate, or which AMS slot feeds which filament.
 4. **What the caller expected.** `send` refuses when the dialog falls short of `expect`: job, printer, plate, time, grams, slots and materials. The MCP tool requires all seven, so the person sees the whole job in the client's prompt.

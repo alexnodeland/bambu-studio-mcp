@@ -52,6 +52,8 @@ export interface AxDevice {
   panel: AxPanel | undefined;
   /** The pause or resume control, by its tooltip, while it is enabled; null while it is disabled. */
   control: "pause" | "resume" | null | undefined;
+  /** The stop control, by its tooltip: whether it is enabled. `undefined` when it isn't there. */
+  stop: boolean | undefined;
   slots: AxSlot[];
   /** The AMS panel's Auto-refill button, which places the panel. */
   refill: Rect | undefined;
@@ -62,6 +64,7 @@ export interface AxDevice {
 export const NO_AX: AxDevice = {
   panel: undefined,
   control: undefined,
+  stop: undefined,
   slots: [],
   refill: undefined,
   temperatures: [],
@@ -78,6 +81,7 @@ export function parseDeviceAx(items: readonly AxItem[]): AxDevice {
   const web = items.filter((i) => i.web);
   const header = native.find((i) => i.t === "Printing Progress");
   const button = items.find((i) => !i.web && i.role === "button" && /^(Pause|Resume)$/.test(i.help));
+  const stop = items.find((i) => !i.web && i.role === "button" && i.help === "Stop");
   // A slot's round label above its swatch is a small button of the same name: only the tall one is the swatch.
   const slots = web
     .filter((i) => i.role === "button" && i.h > 40 && SWATCH.test(i.t))
@@ -94,10 +98,26 @@ export function parseDeviceAx(items: readonly AxItem[]): AxDevice {
         : button.enabled
           ? (button.help.toLowerCase() as "pause" | "resume")
           : null,
+    stop: stop?.enabled,
     slots,
     refill: refill === undefined ? undefined : frameOf(refill),
     temperatures: heaters(web),
   };
+}
+
+/**
+ * Whether the tree shows a printer with no job: the progress panel says "N/A" for the job and the percentage and
+ * shows no stage, no pause or resume control is enabled, the stop control is there and disabled, and every heater's
+ * target is 0. Bambu Studio shows that after the printer powers on and after a job is cleared (an X2D, Bambu Studio
+ * 02.09.02.65, 2026-12-15); the pause control isn't there at all then. During a print the pause and stop controls
+ * are both enabled. Any part missing or different, or a tree that couldn't be read, is not this.
+ */
+export function noJob(ax: AxDevice): boolean {
+  const p = ax.panel;
+  if (p === undefined || p.job !== null || p.percent !== null || (p.stage ?? null) !== null) return false;
+  if (p.canceled || p.pauseReason !== null) return false;
+  if (ax.control === "pause" || ax.control === "resume" || ax.stop !== false) return false;
+  return ax.temperatures.length > 0 && ax.temperatures.every((t) => t.target === 0);
 }
 
 function frameOf(i: Rect): Rect {
@@ -232,10 +252,14 @@ export function mergeDevice(
   const canceledBy = joined(p?.canceled === true ? "ax" : "none", ocr.state === "canceled" ? "ocr" : "none");
   const canceled = canceledBy !== "none";
   const paused = pauseReason.value !== null;
+  const derived = canceled ? "canceled" : paused ? "paused" : deriveState(stage.value, percent.value);
+  // No state in either reading, no stage in text recognition's either, and the tree shows a printer with no job:
+  // idle (issue #29).
+  const idle = derived === "unknown" && stage.value === null && noJob(ax);
   return {
     status: {
       ...ocr,
-      state: canceled ? "canceled" : paused ? "paused" : deriveState(stage.value, percent.value),
+      state: idle ? "idle" : derived,
       job: job.value,
       stage: stage.value,
       percent: percent.value,
@@ -247,7 +271,13 @@ export function mergeDevice(
     sources: {
       printer: ocrOnly(ocr.printer),
       // A cancel or a pause is read in the panel's words, by whichever reading saw them.
-      state: canceled ? canceledBy : paused ? pauseReason.source : joined(stage.source, percent.source),
+      state: idle
+        ? "ax"
+        : canceled
+          ? canceledBy
+          : paused
+            ? pauseReason.source
+            : joined(stage.source, percent.source),
       job: job.source,
       stage: stage.source,
       percent: percent.source,

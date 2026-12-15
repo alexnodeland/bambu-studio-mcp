@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vitest";
+import type { AxItem } from "../src/ax.js";
 import type { Rgb } from "../src/screen.js";
 import { cameraView, Studio, type StudioOptions, TESTED } from "../src/studio.js";
 import type { DeviceStatus, Instance, OcrItem, WebArea, WebItem } from "../src/types.js";
@@ -410,6 +411,15 @@ describe("status", () => {
 describe("status from accessibility", () => {
   const ax = (items = axFixture().items, complete = true) => ({ "ax-text": { items, complete } });
   const live = () => fixture("device-printing-58");
+
+  test("reads an idle printer with no job as idle, from the tree (issue #29)", async () => {
+    const { studio, screen } = setup({ osa: ax(axFixture("device-idle").items) });
+    screen.ocrQueue.push(fixture("device-idle"));
+    quiet(screen);
+    const r = await studio.status();
+    expect(r.status).toMatchObject({ printer: "Workshop X2D", state: "idle", job: null, percent: null });
+    expect(r.sources.status.state).toBe("ax");
+  });
 
   test("reads the progress panel, the AMS's slots and the temperatures from the tree, the rest from the screen", async () => {
     const { studio, screen, osa } = setup({ osa: ax() });
@@ -869,6 +879,66 @@ describe("preview", () => {
     expect(osa.named("click")).toEqual([]);
   });
 
+  test("goes ahead for an idle printer with no job, which only the accessibility tree tells apart (issue #29)", async () => {
+    const { studio, osa, screen, runner } = setup({
+      osa: { ...sendOsa, "ax-text": axFixture("device-idle") },
+    });
+    screen.ocrQueue.push(
+      fixture("device-idle"),
+      strip(),
+      strip(previewTab),
+      strip(printButton),
+      fixture("send-dialog"),
+    );
+    screen.colourQueue.push(GREEN);
+    const p = await studio.preview();
+    expect(osa.named("ax-text")).toEqual([[11, "plate"]]);
+    expect(osa.named("click")).toHaveLength(2);
+    expect(JSON.parse(runner.files.get(`/state/preview-${p.token}.json`) ?? "{}")).toMatchObject({
+      printer: "idle",
+    });
+  });
+
+  test.each([
+    { label: "can't be read in full", answer: { ...axFixture("device-idle"), complete: false } },
+    {
+      label: "shows the stop control enabled",
+      answer: {
+        complete: true,
+        items: axFixture("device-idle").items.map((i) => (i.help === "Stop" ? { ...i, enabled: true } : i)),
+      },
+    },
+  ])("still refuses that screen when the tree $label", async ({ answer }) => {
+    const { studio, osa, screen } = setup({ osa: { ...sendOsa, "ax-text": answer } });
+    screen.ocrQueue.push(fixture("device-idle"));
+    await expect(studio.preview()).rejects.toMatchObject({
+      code: "PRINTER_BUSY",
+      message: "can't confirm the printer is free: its Device tab shows no state",
+    });
+    expect(osa.named("click")).toEqual([]);
+  });
+
+  test("takes nothing but idle from the tree: a cancel it shows, where the words say nothing, still refuses", async () => {
+    const items = axFixture("device-idle").items;
+    const canceled: AxItem = { ...(items[0] as AxItem), t: "The task was canceled.", x: 456, y: 960, w: 150 };
+    const { studio, osa, screen } = setup({
+      osa: { ...sendOsa, "ax-text": { complete: true, items: [...items, canceled] } },
+    });
+    screen.ocrQueue.push(fixture("device-idle"));
+    await expect(studio.preview()).rejects.toMatchObject({
+      code: "PRINTER_BUSY",
+      message: "can't confirm the printer is free: its Device tab shows no state",
+    });
+    expect(osa.named("ax-text")).toEqual([[11, "plate"]]);
+  });
+
+  test("reads the tree only when the words say nothing", async () => {
+    const { studio, osa, screen } = setup({ osa: { ...sendOsa, "ax-text": axFixture("device-idle") } });
+    screen.ocrQueue.push(fixture("device-printing"));
+    await expect(studio.preview()).rejects.toMatchObject({ code: "PRINTER_BUSY" });
+    expect(osa.named("ax-text")).toEqual([]);
+  });
+
   test("closes a send dialog that is already open, so the Device tab can be read first", async () => {
     const { osa } = await previewed();
     expect(osa.named("close-window")).toEqual([[11, "Send print job"]]);
@@ -1267,6 +1337,7 @@ describe("send", () => {
   test.each([
     ["printing", printing, "started"],
     ["another job", fixture("device-canceled"), "unconfirmed"],
+    ["still no job", fixture("device-idle"), "unconfirmed"],
     [
       "the same job, finished",
       printing.map((i) => (i.t === "Printing" ? { ...i, t: "Finished" } : i)),

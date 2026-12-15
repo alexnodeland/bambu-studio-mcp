@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { type AxItem, inWindow, mergeDevice, NO_AX, parseDeviceAx } from "../src/ax.js";
+import { type AxDevice, type AxItem, inWindow, mergeDevice, NO_AX, noJob, parseDeviceAx } from "../src/ax.js";
 import { parseDevice } from "../src/parse.js";
 import type { OcrItem } from "../src/types.js";
 import { axFixture, fixture, PROJECT } from "./helpers.js";
@@ -38,6 +38,7 @@ describe("parseDeviceAx", () => {
       canceled: false,
     });
     expect(ax.control).toBe("pause");
+    expect(ax.stop).toBe(true);
     expect(ax.slots.map((s) => [s.slot, s.material])).toEqual([
       ["A1", "PLA"],
       ["A2", "PLA"],
@@ -167,6 +168,74 @@ describe("parseDeviceAx", () => {
       { name: "heater 1", current: 220, target: 220 },
       { name: "heater 2", current: 55, target: 55 },
     ]);
+  });
+});
+
+describe("a printer with no job (issue #29)", () => {
+  const idle = (): AxDevice => parseDeviceAx(axFixture("device-idle").items);
+  const ocrItems = fixture("device-idle");
+
+  test("reads a real idle Device tab: N/A in the panel, no pause control, a disabled stop, nothing heating", () => {
+    const ax = idle();
+    expect(ax.panel).toEqual({
+      job: null,
+      stage: undefined,
+      percent: null,
+      layer: null,
+      remaining: undefined,
+      finish: undefined,
+      pauseReason: null,
+      canceled: false,
+    });
+    expect(ax.control).toBeUndefined();
+    expect(ax.stop).toBe(false);
+    expect(ax.temperatures).toEqual([
+      { name: "nozzle L", current: 39, target: 0 },
+      { name: "nozzle R", current: 40, target: 0 },
+      { name: "bed", current: 37, target: 0 },
+      { name: "chamber", current: 31, target: 0 },
+    ]);
+    expect(noJob(ax)).toBe(true);
+    // A pause control that is there but disabled is no job running either.
+    expect(noJob({ ...ax, control: null })).toBe(true);
+  });
+
+  test("is no job only when every part says so", () => {
+    const ax = idle();
+    const panel = ax.panel as NonNullable<AxDevice["panel"]>;
+    const heating = ax.temperatures.map((t) => (t.name === "bed" ? { ...t, target: 55 } : t));
+    const cases: AxDevice[] = [
+      NO_AX,
+      parseDeviceAx(axFixture().items),
+      { ...ax, panel: undefined },
+      { ...ax, panel: { ...panel, job: "plate" } },
+      { ...ax, panel: { ...panel, percent: 0 } },
+      { ...ax, panel: { ...panel, percent: undefined } },
+      { ...ax, panel: { ...panel, stage: "Downloading...(100%)" } },
+      { ...ax, panel: { ...panel, canceled: true } },
+      { ...ax, panel: { ...panel, pauseReason: "Paused by the user" } },
+      { ...ax, control: "pause" },
+      { ...ax, control: "resume" },
+      { ...ax, stop: true },
+      { ...ax, stop: undefined },
+      { ...ax, temperatures: heating },
+      { ...ax, temperatures: [] },
+    ];
+    expect(cases.map(noJob)).toEqual(cases.map(() => false));
+  });
+
+  test("text recognition alone reads it unknown; with the tree it is idle, read from the tree", () => {
+    const ocr = parseDevice(ocrItems);
+    expect(ocr).toMatchObject({ printer: "Workshop X2D", state: "unknown", job: null, percent: null });
+    expect(mergeDevice(ocr, ocrItems, NO_AX, PROJECT).status.state).toBe("unknown");
+    const merged = mergeDevice(ocr, ocrItems, idle(), PROJECT);
+    expect(merged.status).toMatchObject({ state: "idle", job: null, stage: null, percent: null });
+    expect(merged.sources.state).toBe("ax");
+  });
+
+  test("stays unknown when text recognition read a stage the tree didn't", () => {
+    const ocr = { ...parseDevice(ocrItems), stage: "Printing" };
+    expect(mergeDevice(ocr, ocrItems, idle(), PROJECT).status.state).toBe("unknown");
   });
 });
 

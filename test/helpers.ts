@@ -17,7 +17,8 @@ export function fixture(
     | "device-printing-58"
     | "device-downloading"
     | "device-ams-a3"
-    | "device-canceled",
+    | "device-canceled"
+    | "device-idle",
 ): OcrItem[] {
   return JSON.parse(
     readFileSync(new URL(`./fixtures/${name}.ocr.json`, import.meta.url), "utf8"),
@@ -25,14 +26,19 @@ export function fixture(
 }
 
 /**
- * jxa/ax-text.js's reading of the Device tab during a real print (58 %, 2026-12-02), a few seconds before the
- * screenshot whose recognized text is fixture("device-printing-58"): its finish time still said 00:37 where the
- * screenshot shows 00:38 and the next-day badge.
+ * jxa/ax-text.js's reading of the Device tab. "device-printing-58": during a real print (58 %, 2026-12-02), a few
+ * seconds before the screenshot whose recognized text is fixture("device-printing-58"): its finish time still said
+ * 00:37 where the screenshot shows 00:38 and the next-day badge. "device-idle": an idle printer with no job (an X2D,
+ * Bambu Studio 02.09.02.65, 2026-12-15), the same moment as fixture("device-idle").
  */
-export function axFixture(): { items: AxItem[]; complete: boolean } {
-  return JSON.parse(
-    readFileSync(new URL("./fixtures/device-printing-58.ax.json", import.meta.url), "utf8"),
-  ) as { items: AxItem[]; complete: boolean };
+export function axFixture(name: "device-printing-58" | "device-idle" = "device-printing-58"): {
+  items: AxItem[];
+  complete: boolean;
+} {
+  return JSON.parse(readFileSync(new URL(`./fixtures/${name}.ax.json`, import.meta.url), "utf8")) as {
+    items: AxItem[];
+    complete: boolean;
+  };
 }
 
 export function item(t: string, x: number, y: number, w = 0.05, h = 0.02): OcrItem {

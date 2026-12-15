@@ -50,7 +50,7 @@ The tool reads Bambu Studio's English labels: "Print plate", "Device", "Printing
 `preview` refuses unless it can read the printer as idle, finished, canceled or failed. Its message says which:
 
 - "the printer is printing (…)": the Device tab shows a job in progress. Look at the printer.
-- "can't confirm the printer is free: its Device tab shows no state": the tool read no state. Look at the Device tab: the printer may be offline, or the tab may not show its Printing Progress panel.
+- "can't confirm the printer is free: its Device tab shows no state": the tool read no state. Look at the Device tab: the printer may be offline, or the tab may not show its Printing Progress panel. A printer with no job (N/A in the panel) reads as idle when the tab's accessibility tree shows the stop control disabled and every heater's target at 0; a printer heating with no job, or a tree that can't be read (see `doctor`), still reads no state.
 
 There is no switch to skip this: the tool sends nothing to a printer it can't see is free. If you know the printer is free, send the job from Bambu Studio yourself.
 
