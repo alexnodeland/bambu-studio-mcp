@@ -1019,7 +1019,13 @@ export class Studio implements StudioLike {
       .find((i) => i.pid === at.pid)
       ?.windows.some((w) => w.name === SEND_DIALOG);
     if (open === true) await this.osa.call("close-window", [at.pid, SEND_DIALOG]);
-    const printer = parseDevice((await this.deviceView(at)).items);
+    const view = await this.deviceView(at);
+    let printer = parseDevice(view.items);
+    // A printer with no job shows "N/A" where the words would say its state; only the accessibility tree tells
+    // that apart from a screen that couldn't be read (issue #29). A tree that can't be read leaves it unknown.
+    if (printer.state === "unknown") {
+      printer = mergeDevice(printer, view.items, await this.deviceAx(at), at.window).status;
+    }
     if (BUSY.has(printer.state)) throw busyError(printer);
 
     // The button, not its shortcut: in the Preview tab ⌘⇧G also reaches Bambu Studio's ⇧G, "Jump to

@@ -87,6 +87,7 @@ Bambu Studio draws much of its window itself, so the tool reads it from screensh
 - **The Device tab**, for `status`. `ax-text.js` walks the whole window, read-only, and returns every static text, button and text field, native or in a web page, with its text, tooltip, whether it is enabled, and its frame. [`src/ax.ts`](../src/ax.ts) picks out:
   - the progress panel, which Bambu Studio builds from native text: the job (the first line under "Printing Progress", at its left), the percentage and the stage in the job's column below it, and beside them "Layer: 83/92", "-1min" and "Estimated finish time: 00:34". "N/A" there reads as nothing;
   - the pause or resume control, a button whose tooltip says "Pause" or "Resume" while it is enabled;
+  - the stop control, a button whose tooltip says "Stop", and whether it is enabled. With no job, the panel reads N/A, the pause control isn't there and the stop control is disabled; with every temperature's target at 0 too, `status` and `preview` read the printer as idle (issue #29). During a print both controls are enabled;
   - in the AMS web page, each slot's swatch, a button named for the slot and its material ("A3 PLA", or "Ext" alone, read as `?`), with its frame;
   - in the Control web page, each temperature: a reading, "/", and a field with its target, with "L" or "R" before a nozzle's.
 
