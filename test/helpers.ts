@@ -6,7 +6,10 @@ import type { Child, Runner } from "../src/runner.js";
 import type { Rgb, ScreenLike } from "../src/screen.js";
 import type { Box, Instance, OcrItem, Rect } from "../src/types.js";
 
-/** Real text recognition of real Bambu Studio captures, with the printer's name replaced. */
+/** Real text recognition of real Bambu Studio captures, with the printer's name replaced. "device-finished-empty" and
+ * its AMS panel read on its own, "device-ams-empty": an X2D after a print (2026-12-21) with slot A2 empty, and a
+ * one-slot AMS HT holding ABS beside the external spool, which once made status name the slots A1 to A4 as PLA,
+ * PLA, PETG, ABS. */
 export function fixture(
   name:
     | "send-dialog"
@@ -18,7 +21,9 @@ export function fixture(
     | "device-downloading"
     | "device-ams-a3"
     | "device-canceled"
-    | "device-idle",
+    | "device-idle"
+    | "device-finished-empty"
+    | "device-ams-empty",
 ): OcrItem[] {
   return JSON.parse(
     readFileSync(new URL(`./fixtures/${name}.ocr.json`, import.meta.url), "utf8"),
@@ -29,9 +34,13 @@ export function fixture(
  * jxa/ax-text.js's reading of the Device tab. "device-printing-58": during a real print (58 %, 2026-12-02), a few
  * seconds before the screenshot whose recognized text is fixture("device-printing-58"): its finish time still said
  * 00:37 where the screenshot shows 00:38 and the next-day badge. "device-idle": an idle printer with no job (an X2D,
- * Bambu Studio 02.09.02.65, 2026-12-15), the same moment as fixture("device-idle").
+ * Bambu Studio 02.09.02.65, 2026-12-15), the same moment as fixture("device-idle"). "device-printing-ht": a print
+ * starting (2026-12-21) on an X2D with a four-slot AMS on its main nozzle and a one-slot AMS HT ("A ABS") beside
+ * the external spool on its auxiliary one.
  */
-export function axFixture(name: "device-printing-58" | "device-idle" = "device-printing-58"): {
+export function axFixture(
+  name: "device-printing-58" | "device-idle" | "device-printing-ht" = "device-printing-58",
+): {
   items: AxItem[];
   complete: boolean;
 } {

@@ -510,6 +510,18 @@ function amsItems(): OcrItem[] {
   }));
 }
 
+/** The AMS panel's own reading of the capture with A2 empty and a one-slot AMS HT, in the window's terms. */
+function emptyItems(): OcrItem[] {
+  const box = amsBox(fixture("device-finished-empty"), CAPTURE) as Box;
+  return fixture("device-ams-empty").map((i) => ({
+    t: i.t,
+    x: box.x + i.x * box.w,
+    y: box.y + i.y * box.h,
+    w: i.w * box.w,
+    h: i.h * box.h,
+  }));
+}
+
 describe("the AMS panel", () => {
   test("is found under the Auto-refill button, and not without it", () => {
     const box = amsBox(fixture("device-printing-a3"), CAPTURE);
@@ -576,6 +588,24 @@ describe("the AMS panel", () => {
     expect(amsSpots(muddled, CAPTURE).humidity).toBeNull();
     const over = amsItems().map((i) => (i.t === "29%" ? { ...i, t: "290%" } : i));
     expect(amsSpots(over, CAPTURE).humidity).toBeNull();
+  });
+
+  test("counts an empty slot, and keeps another unit's slot out of the first unit's four", () => {
+    // The real panel that read A1 PLA, A2 PLA, A3 PETG, A4 ABS: A2 says "Empty", and the AMS HT's ABS sits in the
+    // auxiliary nozzle's panel, between the first unit's four and Ext. Its label isn't read, so it is left out.
+    const { spots, humidity } = amsSpots(emptyItems(), CAPTURE);
+    expect(spots.map((s) => [s.slot, s.material])).toEqual([
+      ["A1", "PLA"],
+      ["A2", "EMPTY"],
+      ["A3", "PLA"],
+      ["A4", "PETG"],
+      ["Ext", "PLA"],
+    ]);
+    // Each unit shows its own humidity: the first unit's is the leftmost, 21 % (the AMS HT's said 37 %).
+    expect(humidity).toBe(21);
+    // Without the empty slot's word, three columns and no labels name nothing, rather than A1 to A3.
+    const unread = emptyItems().filter((i) => i.t !== "Empty");
+    expect(amsSpots(unread, CAPTURE).spots.map((s) => s.slot)).toEqual(["Ext"]);
   });
 
   test("reads a panel with no Ext column, and one with nothing on it", () => {

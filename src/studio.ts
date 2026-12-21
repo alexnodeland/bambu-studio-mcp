@@ -13,6 +13,7 @@ import { askToSend } from "./confirm.js";
 import { BsmError } from "./errors.js";
 import { Osa, type OsaLike } from "./osa.js";
 import {
+  AMS_SLOT_NAME,
   type AmsSpot,
   amsBox,
   amsSpot,
@@ -867,8 +868,12 @@ export class Studio implements StudioLike {
    * so a white and a marble PLA side by side need the exact colour. Nothing is clicked but, at most, the Device tab.
    */
   async slotColour(slot: string, target: Target = {}): Promise<SlotColour> {
-    if (!SLOT_NAME.test(slot)) {
-      throw new BsmError("USAGE", `"${slot}" isn't an AMS slot`, 'A slot is "A1" to "D4", or "Ext".');
+    if (!AMS_SLOT_NAME.test(slot)) {
+      throw new BsmError(
+        "USAGE",
+        `"${slot}" isn't an AMS slot`,
+        'A slot is "A1" to "H4", a one-slot AMS HT\'s letter ("A"), or "Ext", as status names them.',
+      );
     }
     const { pid, ams } = await this.status(target);
     const found = ams?.slots.find((s) => s.slot.toUpperCase() === slot.toUpperCase());
@@ -879,6 +884,13 @@ export class Studio implements StudioLike {
         "NOT_FOUND",
         `the Device tab shows no slot ${slot}: it reads ${read}`,
         "Look at the Device tab's AMS panel; a slot whose filament isn't written on it can't be read.",
+      );
+    }
+    if (found.material === "EMPTY") {
+      throw new BsmError(
+        "NOT_FOUND",
+        `slot ${found.slot} is empty: there is no filament in it to match`,
+        "Load the spool into it first, or pick the slot that holds the filament.",
       );
     }
     const near = nearSlots(ams.slots, found);

@@ -178,7 +178,12 @@ export function createServer(studio: StudioLike, options: ServerOptions = { conf
       title: "The colour that picks an AMS slot",
       description:
         "An AMS slot's filament colour, sampled from the Device tab's swatch, and its material: give a project filament that colour (and material) so Bambu Studio's colour matching maps it to that slot, slice again, then check with bambu_preview's slots. Lists other slots of the same material close in colour. Reads the Device tab as bambu_status does; nothing on the printer changes.",
-      inputSchema: { ...target, slot: z.string().describe('The slot, "A1" to "D4" or "Ext".') },
+      inputSchema: {
+        ...target,
+        slot: z
+          .string()
+          .describe('The slot as bambu_status names it: "A1" to "D4", "A" for a one-slot AMS HT, or "Ext".'),
+      },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
     },
     ({ pid, project, slot }) => answer(studio, () => studio.slotColour(slot, { pid, project })),
