@@ -30,6 +30,8 @@ describe("the MCP server", () => {
       "bambu_find_project",
       "bambu_history",
       "bambu_instances",
+      "bambu_makerworld",
+      "bambu_makerworld_download",
       "bambu_open",
       "bambu_preview",
       "bambu_send",
@@ -50,12 +52,14 @@ describe("the MCP server", () => {
     }
   });
 
-  test("bambu_send alone requires the person's interaction in the client, on every call", async () => {
+  test("bambu_send and the MakerWorld download alone require the person's interaction in the client", async () => {
     const { tools } = await (await connect(new FakeStudio())).listTools();
     const flagged = tools
       .filter((t) => t._meta?.["anthropic/requiresUserInteraction"] === true)
       .map((t) => t.name);
-    expect(flagged).toEqual(["bambu_send"]);
+    expect(flagged.sort()).toEqual(["bambu_makerworld_download", "bambu_send"]);
+    const download = tools.find((t) => t.name === "bambu_makerworld_download");
+    expect(download?.inputSchema.required).toEqual(["expect"]);
     const send = tools.find((t) => t.name === "bambu_send");
     expect(send?.inputSchema.required).toEqual(["token", "expect"]);
     expect(send?.description).toContain("native dialog");
@@ -109,6 +113,19 @@ describe("the MCP server", () => {
       false,
     ],
     ["bambu_find_project", { job: "bin" }, "findProject", { job: "bin" }, false],
+    ["bambu_makerworld", { pid: 11 }, "makerWorld", { pid: 11 }, true],
+    [
+      "bambu_makerworld_download",
+      { expect: { title: "Reel", designer: "ann", profile: "2.1", licence: "CC0" } },
+      "download",
+      {
+        pid: undefined,
+        project: undefined,
+        expect: { title: "Reel", designer: "ann", profile: "2.1", licence: "CC0" },
+        confirm: true,
+      },
+      true,
+    ],
   ])("%s calls %s", async (tool, args, method, arg, image) => {
     const studio = new FakeStudio();
     const r = (await (await connect(studio)).callTool({ name: tool, arguments: args })) as Result;

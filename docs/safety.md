@@ -4,13 +4,14 @@ Sending a job starts a real machine: it heats, moves and lays down plastic, on w
 
 ## What an agent can do
 
-Through the fourteen tools, an agent can:
+Through the sixteen tools, an agent can:
 
 - read Bambu Studio's state, versions and windows (`doctor`, `instances`);
 - open a `.3mf` and slice it (`open`, `slice`), which may click the Prepare tab, and close a project's window (`close`, and `open` for an older copy of the same project), which stops at any question such as whether to save;
 - read the printer's state and its camera (`status`, `snapshot`), which may click the Device tab, its Status page and the camera's play button (only where the guard below allows), and an AMS slot's colour (`slot-colour`), which reads the Device tab as `status` does;
 - read the print history (`history`), which clicks the Home tab, its Print History and a print page's return button;
 - take live frames from the printer's own camera on your network (`camera`), once a person has set it up, which reads the access code from the Keychain and touches neither Bambu Studio nor the printer's controls;
+- read the MakerWorld model's page open in Bambu Studio (`makerworld`), which clicks the Home tab and its Online Models, and download one of its print profiles and open it (`download`), which only goes ahead once a person says yes, and clicks only the profile's name and the page's **Download and Open** button;
 - find a print's project file to open it again (`find-project`), which reads Bambu Studio's settings file and lists folders, and touches neither Bambu Studio's window nor the printer's storage;
 - open, read and close the Send print job dialog (`preview`, `cancel`); `preview` with `slots` closes the dialog and makes no token unless it maps the filaments to those AMS slots;
 - ask to send a previewed job (`send`), which only goes ahead once a person says yes.
@@ -30,6 +31,10 @@ The camera's play button is drawn just above the print's own pause and stop cont
 - **Only Digest hashes travel.** The printer's server asks for Digest authentication. ffmpeg answers with a hash made from the code, never the code itself, and that hash is all that crosses the loopback, the relay, and the TLS link to the printer. The relay's `/usr/bin/openssl s_client` is given only the printer's address.
 - **The process list.** While ffmpeg runs, seconds per frame, its arguments can be seen with `ps` by every user of this Mac, and the loopback URL with the code is one of them. On a Mac with one user, that is you. On a shared Mac, don't set the camera up.
 - **Read-only.** Each frame is one connection that takes one frame and closes, with its relay. The tool sends the printer no command, and the MCP tool is marked read-only.
+
+### MakerWorld
+
+A model's page holds other people's words: its description and its reviews. `makerworld` returns them as data, marked as such, and nothing in this tool acts on them. A download goes through Bambu Studio as if you pressed **Download and Open** yourself: it is your download, on your Bambu account, of a file under the licence the page states. `download` refuses unless the page shows the title, designer, licence and profile the person approved, and asks the person first, as `send` does. What a licence allows is the person's to respect.
 
 ## What it can't do
 
@@ -82,7 +87,7 @@ sequenceDiagram
 
 ### In Claude Code
 
-`bambu_send` carries `_meta["anthropic/requiresUserInteraction"]: true`. Claude Code's [documentation](https://code.claude.com/docs/en/mcp#require-approval-for-a-specific-tool) says what that does:
+`bambu_send` and `bambu_makerworld_download` carry `_meta["anthropic/requiresUserInteraction"]: true`. Claude Code's [documentation](https://code.claude.com/docs/en/mcp#require-approval-for-a-specific-tool) says what that does:
 
 - Claude Code shows the tool's permission prompt on every call, even in `acceptEdits`, `auto` and `bypassPermissions` modes.
 - It offers no "don't ask again" for it, and allow rules that match the tool don't skip the prompt.
@@ -90,11 +95,11 @@ sequenceDiagram
 - On Remote Control, it withholds the one-tap approval and shows the full prompt.
 - An application built on the Agent SDK receives the call in its `canUseTool` callback, and can approve it there. That application is then responsible for showing it to a person.
 
-The prompt shows the call's arguments, `expect` among them: the job, printer, plate, time, grams, slots and materials. `send` refuses unless Bambu Studio's dialog matches them (step 4).
+The prompt shows the call's arguments, `expect` among them: the job, printer, plate, time, grams, slots and materials. `send` refuses unless Bambu Studio's dialog matches them (step 4). For a download, `expect` is the model's title, designer and licence and the print profile, and `download` refuses unless the page shows exactly those.
 
 ### On the Mac
 
-By default the server also asks in a native macOS dialog: "Send "plate" to Workshop X2D?", with the time, grams, filaments and plate, and "Only if the bed is clear." Cancel is the default button. With no answer in 120 seconds, it counts as no.
+By default the server also asks in a native macOS dialog: "Send "plate" to Workshop X2D?", with the time, grams, filaments and plate, and "Only if the bed is clear." Cancel is the default button. With no answer in 120 seconds, it counts as no. A download asks the same way, naming the model, its designer, the print profile and the licence.
 
 This dialog doesn't depend on the client. Keep it on for every client other than Claude Code, and whenever nobody may be at Claude Code to answer.
 
@@ -103,9 +108,9 @@ This dialog doesn't depend on the client. Keep it on for every client other than
 Only a person, outside any tool call:
 
 - **For the MCP server:** `BAMBU_STUDIO_MCP_CONFIRM=client`, or `BAMBU_STUDIO_MCP_ALLOW_UNCONFIRMED=1`, in the server's config. Use it only with Claude Code, whose prompt then is the confirmation ([Configuration](configuration.md#environment-variables)). The [workshop plugin](https://github.com/alexnodeland/workshop) sets it.
-- **For the CLI:** `send --yes`, typed by a person. Without it, the CLI asks in the Mac dialog.
+- **For the CLI:** `send --yes` or `download --yes`, typed by a person. Without it, the CLI asks in the Mac dialog.
 
-This repository's Claude Code hook (`.claude/hooks/guard-send.sh`) refuses an agent's shell command that runs `send --yes` or names either variable. The workshop plugin has a hook of its own that does the same.
+This repository's Claude Code hook (`.claude/hooks/guard-send.sh`) refuses an agent's shell command that runs `send --yes` or `download --yes`, or names either variable. The workshop plugin has a hook of its own that does the same for `send` and the variables.
 
 ## Where the checks end
 

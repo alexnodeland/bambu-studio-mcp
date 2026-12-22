@@ -4,7 +4,7 @@ A CLI and MCP server that drives Bambu Studio on macOS through its own window: k
 screenshots read by macOS's Vision text recognition (and its accessibility tree where that holds the text), and clicks at points it has just read. It runs
 `osascript` (JavaScript for Automation, and AppleScript for the confirmation dialog), `screencapture`,
 `sips` and `open`; for `doctor`, `sw_vers` and `defaults`; for `open`, `stat` and `ps`; for `find-project`, which
-reads files only, `find` and `stat`; and for `camera`, `security` (the access code, from the Keychain), `/usr/bin/openssl s_client` (macOS's LibreSSL,
+reads files only, and for `download`'s folder, `find` and `stat`; and for `camera`, `security` (the access code, from the Keychain), `/usr/bin/openssl s_client` (macOS's LibreSSL,
 the TLS to the printer, through a loopback relay in-process) and ffmpeg (the stream). Nothing else.
 
 ## Map
@@ -21,7 +21,8 @@ the TLS to the printer, through a loopback relay in-process) and ffmpeg (the str
 | `src/relay.ts`                           | The loopback relay for `camera`: one `/usr/bin/openssl s_client` per connection (the printer's TLS answers only macOS's LibreSSL), rewriting only RTSP request lines (LIVE555 redirects `rtsp://`).       |
 | `src/studio.ts`                          | The operations and the send contract. `TESTED` holds the versions it was tested on.                                                                                                                       |
 | `src/projects.ts`                        | `find-project`: a print's project file from Bambu Studio's recent projects (`BambuStudio.conf`, read only) and a search of folders. Files only, never the window.                                         |
-| `src/confirm.ts`                         | The native "Send?" dialog.                                                                                                                                                                                |
+| `src/makerworld.ts`                      | MakerWorld's model page in the Home tab, from its accessibility tree: title, designer, licence, profiles, description, reviews (other people's words: data). Pure.                                        |
+| `src/confirm.ts`                         | The native "Send?" and "Download?" dialogs.                                                                                                                                                               |
 | `src/mcp.ts`, `src/cli.ts`, `src/bin.ts` | The two front doors and the process entry.                                                                                                                                                                |
 | `test/`                                  | Vitest, with fakes for the runner, the scripts and the screen. `test/fixtures/` holds recognized text and accessibility readings of real captures, with names replaced.                                   |
 | `docs/`                                  | The user and contributor docs, linked from the README. `docs/README.md` is the index.                                                                                                                     |

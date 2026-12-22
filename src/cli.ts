@@ -45,6 +45,13 @@ Usage: bambu-studio-mcp <command> [options]
   find-project <job> [--plate <plate>] [--folder <dir> ...]
                             A print's project file, by its job name, from Bambu Studio's recent
                             projects and the folders. Reads files only; open the one you choose.
+  makerworld                The MakerWorld model's page open in Bambu Studio's Home tab: title,
+                            designer, licence, print profiles, description and first reviews.
+  download --title <t> --designer <d> --profile <p> --licence <l>
+                            Download that profile with the page's Download and Open button, and
+                            open it, after asking in a native dialog; refuses unless the page
+                            shows exactly these.
+       [--yes]                                      skip the native dialog
 
   --pid <n> | --project <title>   which instance, when more than one is open.
 
@@ -64,6 +71,14 @@ const TARGET = { pid: { type: "string" }, project: { type: "string" } } as const
 const CAMERA = { frames: { type: "string" }, seconds: { type: "string" } } as const;
 const HISTORY = { ...TARGET, query: { type: "string" }, limit: { type: "string" } } as const;
 const PREVIEW = { ...TARGET, slot: { type: "string", multiple: true } } as const;
+const DOWNLOAD = {
+  ...TARGET,
+  title: { type: "string" },
+  designer: { type: "string" },
+  profile: { type: "string" },
+  licence: { type: "string" },
+  yes: { type: "boolean" },
+} as const;
 const FIND_PROJECT = { plate: { type: "string" }, folder: { type: "string", multiple: true } } as const;
 const SEND = {
   ...TARGET,
@@ -179,6 +194,24 @@ export async function main(argv: readonly string[], deps: CliDeps): Promise<numb
         // Relative to where the command runs; "~" is left for the search to expand.
         const folders = values.folder?.map((f) => (f.startsWith("~") ? f : resolve(f)));
         return print(await deps.studio.findProject({ job, plate: values.plate, folders }));
+      }
+      case "makerworld": {
+        const { values } = parse(rest, TARGET);
+        return print(await deps.studio.makerWorld(toTarget(values)));
+      }
+      case "download": {
+        const { values } = parse(rest, DOWNLOAD);
+        const { title, designer, profile, licence } = values;
+        if (title === undefined || designer === undefined || profile === undefined || licence === undefined) {
+          throw usage("download needs --title, --designer, --profile and --licence, as makerworld read them");
+        }
+        return print(
+          await deps.studio.download({
+            ...toTarget(values),
+            expect: { title, designer, profile, licence },
+            confirm: values.yes !== true,
+          }),
+        );
       }
       case "send": {
         const { values } = parse(rest, SEND);

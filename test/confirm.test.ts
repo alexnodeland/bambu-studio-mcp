@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { askToSend } from "../src/confirm.js";
+import { askTo, askToSend } from "../src/confirm.js";
 import { ExecError } from "../src/runner.js";
 import { FakeRunner } from "./helpers.js";
 
@@ -24,9 +24,27 @@ describe("askToSend", () => {
     expect(await askToSend(new FakeRunner({ osascript: cancel }), "?")).toBe(false);
   });
 
+  test("is a no for any other button", async () => {
+    const r = new FakeRunner({ osascript: "button returned:Download, gave up:false" });
+    expect(await askToSend(r, "?")).toBe(false);
+  });
+
   test("passes other failures through", async () => {
     const other = new ExecError("osascript", { code: 1, stdout: "", stderr: "boom (-1)" });
     await expect(askToSend(new FakeRunner({ osascript: other }), "?")).rejects.toBe(other);
     await expect(askToSend(new FakeRunner({ osascript: new Error("x") }), "?")).rejects.toThrow("x");
+  });
+});
+
+describe("askTo", () => {
+  test("asks with its own button, and tells a no from no answer", async () => {
+    const yes = new FakeRunner({ osascript: "button returned:Download, gave up:false" });
+    expect(await askTo(yes, "Download?", "Download")).toBe("yes");
+    expect(yes.calls[0]?.args.join(" ")).toContain('buttons {"Cancel", "Download"}');
+    const timeout = new FakeRunner({ osascript: "button returned:, gave up:true" });
+    expect(await askTo(timeout, "?", "Download")).toBe("unanswered");
+    const cancel = new ExecError("osascript", { code: 1, stdout: "", stderr: "User canceled. (-128)" });
+    expect(await askTo(new FakeRunner({ osascript: cancel }), "?", "Download")).toBe("no");
+    expect(await askTo(new FakeRunner({ osascript: "button returned:Send" }), "?", "Download")).toBe("no");
   });
 });

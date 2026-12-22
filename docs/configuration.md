@@ -6,10 +6,10 @@ There is little to configure, on purpose. Two environment variables decide who c
 
 The first two change only `bambu-studio-mcp serve`. Both do the same thing: the server sends without its own Mac dialog, and the MCP client's prompt is the confirmation. Set them in the server's config, where only a person edits them. No tool call can set them.
 
-| Variable                             | Value that counts | Effect                                                                                                                                                                                                  |
-| ------------------------------------ | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `BAMBU_STUDIO_MCP_CONFIRM`           | `client`          | `bambu_send` doesn't open the Mac dialog. The person's approval in the client is the confirmation. Meant for Claude Code, which asks on every call to `bambu_send` ([Safety](safety.md#in-claude-code)) |
-| `BAMBU_STUDIO_MCP_ALLOW_UNCONFIRMED` | `1`               | The same. Kept for configs that already use it                                                                                                                                                          |
+| Variable                             | Value that counts | Effect                                                                                                                                                                                                                          |
+| ------------------------------------ | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `BAMBU_STUDIO_MCP_CONFIRM`           | `client`          | `bambu_send` and `bambu_makerworld_download` don't open the Mac dialog. The person's approval in the client is the confirmation. Meant for Claude Code, which asks on every call to either ([Safety](safety.md#in-claude-code)) |
+| `BAMBU_STUDIO_MCP_ALLOW_UNCONFIRMED` | `1`               | The same. Kept for configs that already use it                                                                                                                                                                                  |
 
 Any other value, or none, leaves the Mac dialog on. `bambu_send`'s description tells the client which way the server was started.
 

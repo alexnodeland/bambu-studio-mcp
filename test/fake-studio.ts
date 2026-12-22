@@ -2,8 +2,11 @@ import type { CameraRequest, CameraResult } from "../src/camera.js";
 import type { ProjectMatches, ProjectQuery } from "../src/projects.js";
 import type {
   Closed,
+  DownloadRequest,
+  DownloadResult,
   HistoryQuery,
   HistoryResult,
+  MakerWorldRead,
   Opened,
   Preview,
   PreviewOptions,
@@ -167,6 +170,25 @@ export class FakeStudio implements StudioLike {
       ],
       missing: [],
       searched: { recent: "/conf", folders: [] },
+    };
+  }
+
+  async makerWorld(target?: Target): Promise<MakerWorldRead> {
+    this.note("makerWorld", target);
+    return { pid: 11, model: null, note: "No model's page is open.", image: "/shot/makerworld.png" };
+  }
+
+  async download(request: DownloadRequest): Promise<DownloadResult> {
+    this.note("download", request);
+    return {
+      pid: 11,
+      result: "opened",
+      file: "/dl/reel.3mf",
+      window: "reel",
+      dialogs: [],
+      seen: ["reel"],
+      newInstances: [],
+      image: "/shot/downloaded.png",
     };
   }
 

@@ -78,6 +78,27 @@ describe("main", () => {
       { target: { pid: 11, project: undefined }, query: { query: undefined, limit: undefined } },
     ],
     [["find-project", "storage-bin-x2"], "findProject", { job: "storage-bin-x2" }],
+    [["makerworld", "--pid", "11"], "makerWorld", { pid: 11, project: undefined }],
+    [
+      ["download", "--title", "Reel", "--designer", "ann", "--profile", "2.1", "--licence", "CC0"],
+      "download",
+      {
+        pid: undefined,
+        project: undefined,
+        expect: { title: "Reel", designer: "ann", profile: "2.1", licence: "CC0" },
+        confirm: true,
+      },
+    ],
+    [
+      ["download", "--title", "Reel", "--designer", "ann", "--profile", "2.1", "--licence", "CC0", "--yes"],
+      "download",
+      {
+        pid: undefined,
+        project: undefined,
+        expect: { title: "Reel", designer: "ann", profile: "2.1", licence: "CC0" },
+        confirm: false,
+      },
+    ],
     [
       [
         "find-project",
@@ -153,6 +174,10 @@ describe("main", () => {
     [["status", "--nope"], "Unknown option"],
     [["frobnicate"], 'unknown command "frobnicate"'],
     [["history", "--limit", "0"], "history --limit needs a whole number above 0"],
+    [
+      ["download", "--title", "Reel", "--designer", "ann", "--profile", "2.1"],
+      "download needs --title, --designer, --profile and --licence, as makerworld read them",
+    ],
     [["history", "--limit", "two"], "history --limit needs a whole number above 0"],
     [["find-project"], "find-project needs the print's job name"],
     [["find-project", " "], "find-project needs the print's job name"],
