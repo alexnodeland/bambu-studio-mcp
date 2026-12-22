@@ -263,6 +263,24 @@ describe("status", () => {
     expect(screen.colouredMany.map((b) => b.length)).toEqual([15 + 22]);
   });
 
+  test("names the slots right with one empty and an AMS HT beside Ext, from the screen alone", async () => {
+    // The capture whose reading once said A1 PLA, A2 PLA, A3 PETG, A4 ABS: the tree held nothing yet.
+    const { studio, screen } = setup();
+    screen.ocrQueue.push(fixture("device-finished-empty"), fixture("device-ams-empty"));
+    screen.coloursQueue.push((boxes) => boxes.map(() => GREY));
+    const r = await studio.status();
+    expect(r.status).toMatchObject({ printer: "Workshop X2D", state: "finished", job: "bracket_plate_3" });
+    expect(r.ams?.slots.map((s) => [s.slot, s.material])).toEqual([
+      ["A1", "PLA"],
+      ["A2", "EMPTY"],
+      ["A3", "PLA"],
+      ["A4", "PETG"],
+      ["Ext", "PLA"],
+    ]);
+    expect(r.ams?.humidity).toBe(21);
+    expect(r.sources.ams.slots).toBe("ocr");
+  });
+
   test("calls a print paused when the resume control shows where pause usually is", async () => {
     // Unproven live: the printing capture, with the strip's colours from a green triangle painted over its pause.
     const { studio, screen } = setup();
@@ -794,6 +812,22 @@ describe("slotColour", () => {
     const t = setup();
     await expect(t.studio.slotColour("Z9")).rejects.toMatchObject({ code: "USAGE" });
     expect(t.osa.calls).toEqual([]);
+  });
+
+  test("takes a one-slot AMS HT's slot by its letter, as status names it", async () => {
+    const t = setup({ osa: { "ax-text": { items: axFixture("device-printing-ht").items, complete: true } } });
+    t.screen.ocrQueue.push(fixture("device-printing-58"), fixture("device-ams-a3"));
+    t.screen.coloursQueue.push((boxes) => boxes.map(() => GREY));
+    expect(await t.studio.slotColour("a")).toMatchObject({ slot: "A", material: "ABS", near: [] });
+  });
+
+  test("refuses an empty slot: there is no filament in it to match", async () => {
+    await expect(
+      amsSetup(AMS_COLOURS, fixture("device-ams-empty")).studio.slotColour("A2"),
+    ).rejects.toMatchObject({
+      code: "NOT_FOUND",
+      message: "slot A2 is empty: there is no filament in it to match",
+    });
   });
 
   test("refuses a slot the panel doesn't show, or no panel", async () => {

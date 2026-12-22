@@ -430,8 +430,12 @@ function sameList(have: readonly string[], want: readonly string[]): boolean {
 }
 
 /** Every expectation the dialog fails, as human-readable lines. Empty when it meets them all. */
-/** An AMS slot's name as the tools take it: "A1" to "D4", or "Ext"; any case. */
+/** An AMS slot's name as the Send dialog's chips give it, and as preview and send take it: "A1" to "D4", or "Ext";
+ * any case. */
 export const SLOT_NAME = /^(?:[A-D][1-4]|Ext)$/i;
+/** An AMS slot's name as status gives it, which slot-colour takes: also a lone unit letter, "A", which is how the
+ * Device tab names a one-slot AMS HT's slot; any case. */
+export const AMS_SLOT_NAME = /^(?:[A-H][1-4]?|Ext)$/i;
 
 /**
  * Why the dialog doesn't map its filaments to these slots, one per filament in the dialog's order (the main
@@ -606,13 +610,20 @@ export interface AmsSpot {
 }
 
 const SLOT_LABEL = /^([A-D])([1-4])/;
+/** What an AMS slot with nothing loaded says on its swatch. */
+const EMPTY = /^Empty$/i;
+/** The distance between neighbouring slots' swatches in one AMS unit, in points (Bambu Studio 02.09.02.62 and
+ * 02.09.02.65 on an X2D: 63 in both). */
+const SLOT_PITCH = 63;
 
 /**
  * The AMS panel's slots, from its own reading in window coordinates: each slot's material is written on its
- * swatch ("PLA", "PETG", or "?"), in a row; "Ext" heads the external spool's column. The four AMS slots are
- * named left to right when all four are read. Otherwise by the slot labels above them that were read ("A2",
- * "АЗ"; A1's and A4's sit on icons and weren't), and the spacing they give; a slot that can't be named is left
- * out. Sizes in points are from Bambu Studio 02.09.02.62 on an X2D.
+ * swatch ("PLA", "PETG", "?", or "Empty" when nothing is loaded), in a row; "Ext" heads the external spool's
+ * column. The first unit's four slots are named left to right when all four are read. Otherwise by the slot
+ * labels above them that were read ("A2", "АЗ"; A1's and A4's sit on icons and weren't), and the spacing they
+ * give; a slot that can't be named is left out. A swatch further right than the first unit's four is another
+ * unit's, such as the one-slot AMS HT an X2D shows in its auxiliary nozzle's panel: its label isn't read, so it
+ * is left out (accessibility names it). Sizes in points are from Bambu Studio 02.09.02.62 on an X2D.
  */
 export function amsSpots(
   items: readonly OcrItem[],
@@ -622,12 +633,16 @@ export function amsSpots(
   const centre = (i: OcrItem) => i.x + i.w / 2;
   // clean() would drop a lone "?", which is all the slot of an unknown filament says.
   const unknown = (i: OcrItem) => i.t.trim() === "?";
-  const named = items.filter((i) => MATERIAL.test(clean(i.t)) || unknown(i));
+  const empty = (i: OcrItem) => EMPTY.test(clean(i.t));
+  const named = items.filter((i) => MATERIAL.test(clean(i.t)) || unknown(i) || empty(i));
   const row = named.map((i) => i.y).sort((a, b) => a - b)[Math.floor(named.length / 2)] ?? 0;
   const swatches = named.filter((i) => Math.abs(i.y - row) < 0.02).sort((a, b) => a.x - b.x);
   const isExt = (i: OcrItem) =>
     ext !== undefined && i.y > ext.y && Math.abs(centre(i) - centre(ext)) < 25 / size.w;
-  const ams = swatches.filter((i) => !isExt(i) && (ext === undefined || centre(i) < ext.x));
+  const columns = swatches.filter((i) => !isExt(i) && (ext === undefined || centre(i) < ext.x));
+  // One unit's four swatches span three pitches from its first: half a pitch more allows for where the words sit.
+  const start = columns.length === 0 ? 0 : centre(columns[0] as OcrItem);
+  const ams = columns.filter((i) => centre(i) - start <= (3.5 * SLOT_PITCH) / size.w);
   const labels = items
     .map((i) => ({ m: SLOT_LABEL.exec(clean(i.t)), x: centre(i), y: i.y }))
     .filter((l): l is { m: RegExpExecArray; x: number; y: number } => l.m !== null && l.y < row);
@@ -637,7 +652,11 @@ export function amsSpots(
     labels.map((l) => ({ x: l.x, n: Number(l.m[2]) })),
   );
   const spot = (i: OcrItem, slot: string): AmsSpot => {
-    const material = unknown(i) ? "?" : (MATERIAL.exec(clean(i.t)) as RegExpExecArray)[0].toUpperCase();
+    const material = unknown(i)
+      ? "?"
+      : empty(i)
+        ? "EMPTY"
+        : (MATERIAL.exec(clean(i.t)) as RegExpExecArray)[0].toUpperCase();
     return amsSpot(slot, material, { x: centre(i), y: i.y + i.h / 2 }, size);
   };
   const spots = ams.flatMap((i, k) => {
@@ -646,8 +665,10 @@ export function amsSpots(
   });
   const extSwatch = swatches.find(isExt);
   if (extSwatch !== undefined) spots.push(spot(extSwatch, "Ext"));
+  // Each unit shows its own humidity above it: the first unit's is the leftmost.
   const humid = items
     .filter((i) => i.y < row && (ext === undefined || i.x < ext.x))
+    .sort((a, b) => a.x - b.x)
     .map((i) => /^(\d{1,3})\s?%$/.exec(clean(i.t)))
     .find((m) => m !== null);
   const humidity = humid ? Number(humid[1]) : null;

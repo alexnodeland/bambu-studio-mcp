@@ -85,11 +85,14 @@ export interface DeviceStatus {
 
 /** One AMS slot as the Device tab draws it. */
 export interface AmsSlot {
-  /** "A1" to "A4" (another unit's letter when the panel shows another), or "Ext". */
+  /** "A1" to "A4" (another unit's letter when the panel shows another), a lone letter for a one-slot AMS HT's slot
+   * ("A": an X2D's auxiliary nozzle), or "Ext". */
   slot: string;
-  /** The material as written on the slot, "PLA", "PETG"; "?" when Bambu Studio doesn't know it. */
+  /** The material as written on the slot, "PLA", "PETG"; "?" when Bambu Studio doesn't know it; "EMPTY" when nothing
+   * is loaded. */
   material: string;
-  /** The slot's colour, "#F8F5F3", sampled from its swatch. A transparent filament's checkerboard reads as grey. */
+  /** The slot's colour, "#F8F5F3", sampled from its swatch. A transparent filament's checkerboard reads as grey; an
+   * empty slot's blank swatch reads as its own colour, which is no filament's. */
   colour: string;
 }
 

@@ -144,6 +144,24 @@ describe("parseDeviceAx", () => {
     expect(parseDeviceAx([button("B2", 28), button("B2 pla", 80), button("AMS 0", 80)]).slots).toEqual([
       { slot: "B2", material: "PLA", frame: { x: -500, y: 698, w: 52, h: 80 } },
     ]);
+    // A one-slot AMS HT's swatch is named for its unit alone; its round label is small, as the others' are.
+    expect(parseDeviceAx([button("A", 28), button("A abs", 80), button("Home", 45)]).slots).toEqual([
+      { slot: "A", material: "ABS", frame: { x: -500, y: 698, w: 52, h: 80 } },
+    ]);
+  });
+
+  test("reads a real one-slot AMS HT beside the external spool, which once went unread", () => {
+    // An X2D starting a print (2026-12-21): a four-slot AMS on the main nozzle, an AMS HT with ABS on the auxiliary.
+    const ax = parseDeviceAx(axFixture("device-printing-ht").items);
+    expect(ax.slots.map((s) => [s.slot, s.material])).toEqual([
+      ["A1", "PLA"],
+      ["A2", "PETG"],
+      ["A3", "PLA"],
+      ["A4", "PETG"],
+      ["A", "ABS"],
+      ["Ext", "PLA"],
+    ]);
+    expect(ax.temperatures.map((t) => t.name)).toEqual(["nozzle L", "nozzle R", "bed", "chamber"]);
   });
 
   test("names heaters it can't place by their order, and skips what isn't a reading", () => {
