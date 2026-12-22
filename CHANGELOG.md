@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.2](https://github.com/alexnodeland/bambu-studio-mcp/compare/bambu-studio-mcp-v0.8.1...bambu-studio-mcp-v0.8.2) (2026-12-22)
+
+
+### Bug Fixes
+
+* an empty AMS slot and a one-slot AMS HT no longer shift the slot names ([#35](https://github.com/alexnodeland/bambu-studio-mcp/issues/35)) ([5e30f7a](https://github.com/alexnodeland/bambu-studio-mcp/commit/5e30f7afcdfb765529bd350bf44c67cdbd163c43))
+
 ## [0.8.1](https://github.com/alexnodeland/bambu-studio-mcp/compare/bambu-studio-mcp-v0.8.0...bambu-studio-mcp-v0.8.1) (2026-12-15)
 
 
