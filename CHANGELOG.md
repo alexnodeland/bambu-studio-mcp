@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.9.0](https://github.com/alexnodeland/bambu-studio-mcp/compare/bambu-studio-mcp-v0.8.2...bambu-studio-mcp-v0.9.0) (2026-12-22)
+
+
+### Features
+
+* read MakerWorld model pages and download a profile through Bambu Studio ([#37](https://github.com/alexnodeland/bambu-studio-mcp/issues/37)) ([b4e7af3](https://github.com/alexnodeland/bambu-studio-mcp/commit/b4e7af32dc6976c1790e30786277317e5f376ff0))
+
+
+### Bug Fixes
+
+* read the Send dialog's weight after its icon, and an AMS HT's slot ([#39](https://github.com/alexnodeland/bambu-studio-mcp/issues/39)) ([ea46da9](https://github.com/alexnodeland/bambu-studio-mcp/commit/ea46da94a51f0a838e0cc154e4df8142ccbdca2a))
+
 ## [0.8.2](https://github.com/alexnodeland/bambu-studio-mcp/compare/bambu-studio-mcp-v0.8.1...bambu-studio-mcp-v0.8.2) (2026-12-22)
 
 
