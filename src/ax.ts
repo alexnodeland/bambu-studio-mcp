@@ -74,7 +74,7 @@ export const NO_AX: AxDevice = {
 /** How far under its label the progress panel's texts lie, in points: the job, the progress, and an error line. */
 const BAND = 260;
 /** A slot's swatch: a tall button named for it, and the material on it ("A1 PLA", "Ext"). A one-slot AMS HT's is
- * named for its unit alone ("A ABS": an X2D's auxiliary nozzle, Bambu Studio 02.09.02.65, 2026-12-21). */
+ * named for its unit alone ("A ABS": an X2D, Bambu Studio 02.09.02.65, 2026-12-21; it may feed either nozzle). */
 const SWATCH = /^([A-H][1-4]?|Ext)(?:\s+(\S.*))?$/;
 
 /** The Device tab's fields from its accessibility items. */

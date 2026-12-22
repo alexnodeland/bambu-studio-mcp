@@ -165,7 +165,7 @@ export function createServer(studio: StudioLike, options: ServerOptions = { conf
           .array(z.string())
           .optional()
           .describe(
-            "The AMS slot each filament must come from, in the dialog's order (the main nozzle's, then the auxiliary's), e.g. [\"A3\"].",
+            "The AMS slot each filament must come from, in the dialog's order (the main nozzle's, then the auxiliary's), e.g. [\"A3\"], or [\"HT\"] for an AMS HT whose unit letter the dialog doesn't show readably.",
           ),
       },
     },
@@ -207,7 +207,9 @@ export function createServer(studio: StudioLike, options: ServerOptions = { conf
             plate: z.string().describe('The build plate, e.g. "Textured PEI".'),
             duration: z.string().describe('The print time as the dialog shows it, e.g. "3h37m".'),
             grams: z.number().describe("The filament weight in grams."),
-            slots: z.array(z.string()).describe('The AMS slot of each filament, e.g. ["A1"].'),
+            slots: z
+              .array(z.string())
+              .describe('The AMS slot of each filament as bambu_preview read it, e.g. ["A1"] or ["HT"].'),
             materials: z.array(z.string()).describe('The material of each filament, e.g. ["PLA"].'),
           })
           .describe(
