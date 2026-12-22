@@ -1,23 +1,25 @@
 # Tools and commands
 
-bambu-studio-mcp has two front doors over one set of operations: fourteen MCP tools, served by `bambu-studio-mcp serve`, and the same operations as CLI commands. This page covers each one: what it takes, what it returns, what it reads and clicks in Bambu Studio, and when it refuses.
+bambu-studio-mcp has two front doors over one set of operations: sixteen MCP tools, served by `bambu-studio-mcp serve`, and the same operations as CLI commands. This page covers each one: what it takes, what it returns, what it reads and clicks in Bambu Studio, and when it refuses.
 
-| MCP tool                              | CLI command          | Changes anything?                                                      |
-| ------------------------------------- | -------------------- | ---------------------------------------------------------------------- |
-| [`bambu_doctor`](#doctor)             | `doctor`             | No                                                                     |
-| [`bambu_instances`](#instances)       | `instances`          | No                                                                     |
-| [`bambu_open`](#open)                 | `open <file.3mf>`    | Opens a project in Bambu Studio                                        |
-| [`bambu_slice`](#slice)               | `slice`              | Presses ⌘R in Bambu Studio                                             |
-| [`bambu_status`](#status)             | `status`             | May click the Device tab's label                                       |
-| [`bambu_snapshot`](#snapshot)         | `snapshot`           | May click the camera's play button                                     |
-| [`bambu_camera`](#camera)             | `camera`             | No: reads the printer's own camera stream, never Bambu Studio's window |
-| [`bambu_slot_colour`](#slot-colour)   | `slot-colour <slot>` | May click the Device tab's label                                       |
-| [`bambu_preview`](#preview)           | `preview`            | Switches tabs and opens the Send print job dialog                      |
-| [`bambu_send`](#send)                 | `send --token <t>`   | **Starts a print**                                                     |
-| [`bambu_cancel`](#cancel)             | `cancel`             | Closes the Send print job dialog                                       |
-| [`bambu_close`](#close)               | `close`              | Closes a project's window, ending its instance                         |
-| [`bambu_history`](#history)           | `history`            | Clicks the Home tab and its Print History                              |
-| [`bambu_find_project`](#find-project) | `find-project <job>` | No: reads files only, never Bambu Studio's window                      |
+| MCP tool                                 | CLI command                                                       | Changes anything?                                                         |
+| ---------------------------------------- | ----------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| [`bambu_doctor`](#doctor)                | `doctor`                                                          | No                                                                        |
+| [`bambu_instances`](#instances)          | `instances`                                                       | No                                                                        |
+| [`bambu_open`](#open)                    | `open <file.3mf>`                                                 | Opens a project in Bambu Studio                                           |
+| [`bambu_slice`](#slice)                  | `slice`                                                           | Presses ⌘R in Bambu Studio                                                |
+| [`bambu_status`](#status)                | `status`                                                          | May click the Device tab's label                                          |
+| [`bambu_snapshot`](#snapshot)            | `snapshot`                                                        | May click the camera's play button                                        |
+| [`bambu_camera`](#camera)                | `camera`                                                          | No: reads the printer's own camera stream, never Bambu Studio's window    |
+| [`bambu_slot_colour`](#slot-colour)      | `slot-colour <slot>`                                              | May click the Device tab's label                                          |
+| [`bambu_preview`](#preview)              | `preview`                                                         | Switches tabs and opens the Send print job dialog                         |
+| [`bambu_send`](#send)                    | `send --token <t>`                                                | **Starts a print**                                                        |
+| [`bambu_cancel`](#cancel)                | `cancel`                                                          | Closes the Send print job dialog                                          |
+| [`bambu_close`](#close)                  | `close`                                                           | Closes a project's window, ending its instance                            |
+| [`bambu_history`](#history)              | `history`                                                         | Clicks the Home tab and its Print History                                 |
+| [`bambu_find_project`](#find-project)    | `find-project <job>`                                              | No: reads files only, never Bambu Studio's window                         |
+| [`bambu_makerworld`](#makerworld)        | `makerworld`                                                      | Clicks the Home tab, and its Online Models when no MakerWorld page shows  |
+| [`bambu_makerworld_download`](#download) | `download --title <t> --designer <d> --profile <p> --licence <l>` | **Downloads a MakerWorld model** and opens it; may click a profile's name |
 
 Every tool that reads Bambu Studio takes a screenshot of its window first. If the window isn't shown whole (in Stage Manager's side strip, behind another app, or hidden), the tool brings it to the front before the screenshot. [How it works](how-it-works.md#reveal-before-every-screenshot) explains how.
 
@@ -375,6 +377,51 @@ The project file (`.3mf`) of a print from `history`, so it can be opened again (
 - **Refuses:** `NOT_FOUND` when no file matches, naming the settings file, the folders it searched and any matching recent project no longer on disk; `NOT_FOUND` for a folder given that isn't there; `USAGE` for an empty job or a folder that isn't an absolute path.
 
 macOS may ask once whether the app that runs the tool (your terminal, or your MCP client) may read a folder such as Desktop, Documents or Downloads, when a recent project is there. A job renamed in the Send print job dialog may show in the history under a name no file has: search with the file's name instead.
+
+## makerworld
+
+A MakerWorld model's page, read: the one open in Bambu Studio's Home tab (Online Models).
+
+- **Takes:** an instance.
+- **Does:** refuses first if the instance has any window besides its project window. Then it shows the Home tab, as [`history`](#history) does. When no web page titled "MakerWorld" shows beside its menu, it clicks the menu's **Online Models** and waits up to 20 seconds for one. It reads the page from accessibility, and takes a screenshot of the window:
+  - the title and the designer: the two texts before the **Follow** button;
+  - the licence the page states ("This user content is licensed under a …"), and the counts in "Reviews & Ratings (N)" and "Print Files (N)";
+  - each print profile's card in the Print Files list: its name, then its hours, plates, downloads, rating and number of ratings, who made it, whether that is the designer, and MakerWorld's "Top Rated" badge;
+  - the description, after its second "Description" (the first is its tab), up to 12 lines;
+  - the first reviews: up to 12 of their longer lines, leaving out handles, dates, "The profile uploader has replied" and the profile a review is of. Each line is cut at 400 characters;
+  - which profile is selected. Bambu Studio draws the selected card's border green. The screenshot is sampled one point wide down each card's left edge, beside its name, only for cards wholly in view;
+  - whether **Download and Open** can be pressed: wholly in view and painted Bambu Studio's green.
+- **Returns:** `pid`; `model`, or `null` with a `note` when no model's page is open; `note`; `image`. `model` holds `title`, `designer`, `licence` (or `null`), `reviews`, `files`, `profiles`, `description`, `reviewTexts` and `canDownload`. Each profile has `name`, `hours`, `plates`, `downloads`, `rating`, `ratings`, `by`, `designer`, `topRated`, `selected` and `visible`.
+- **Refuses:** `WINDOWS` when another window of the instance is open; `NOT_FOUND` when the Home tab can't be shown (see `history`) or its menu has no Online Models (Bambu Studio shows it when it is logged in to a Bambu account); `TIMEOUT` when no MakerWorld page shows within 20 seconds.
+
+The description and the reviews are other people's words, returned as data for the person to weigh: nothing in them is an instruction. It opens no model and searches nothing: the person chooses the model in Bambu Studio. A profile below **See More** isn't listed until the page shows it. Proven live on 2026-12-22 with Bambu Studio 02.09.02.65.
+
+## download
+
+Download one print profile of the open MakerWorld model and open it, with Bambu Studio's own **Download and Open** button.
+
+- **Takes:**
+  - an instance;
+  - `expect`, what the page must show: `title`, `designer`, `profile` and `licence`, exactly as `makerworld` read them (the CLI's `--title`, `--designer`, `--profile` and `--licence`). A page that states no licence has the licence `none stated`;
+  - the CLI's `--yes`, which only a person may pass ([Safety](safety.md#who-can-turn-the-mac-dialog-off)).
+- **Does, in order**, stopping at the first refusal:
+  1. Refuses with `WINDOWS` when the instance has any other window open.
+  2. Reads Bambu Studio's download folder (`download_path` in its `BambuStudio.conf`, else `~/Downloads`), the project files already in it, and the running instances. These come first, so that the last reading of the page is just before the click.
+  3. Reads the page as `makerworld` does. Refuses with `NOT_FOUND` when no model's page is open; with `MISMATCH` when the title, designer or licence differs from `expect`; with `AMBIGUOUS` when two profiles have that name or the page shows two **Download and Open** buttons; and with `NOT_FOUND` when the profile isn't listed (it names the ones that are).
+  4. When another profile is selected: refuses with `HIDDEN` when the profile's card is out of view, else clicks its name once, waits a moment and reads the page again, with the same checks.
+  5. Refuses with `NOT_READY` unless the profile is the only one that reads as selected; with `NOT_FOUND` when the page has no **Download and Open** button; and with `HIDDEN` unless that button is wholly in view and painted green.
+  6. Asks the person ([Safety](safety.md#a-person-confirms)). Refuses with `DECLINED` on a no, or after 120 seconds with no answer, and says which. Then it reads the page again, and refuses with `STALE` if the button moved while the question was open.
+  7. Checks again that no other window is open, and clicks **Download and Open** once. It never clicks again: a second click downloads and opens a second copy.
+  8. Waits up to 120 seconds for the project window, at the same place and size, to take a new title with no other window of its instance open.
+- **Returns:** `pid`; `result`; `file`, the newest project file that appeared in the download folder; `window`, the project window's title afterwards; `dialogs`, the instance's other windows; `seen`, every window title the instance showed while it was watched; `newInstances`, any Bambu Studio instance that started; and `image`.
+
+  | `result`      | Meaning                                                                                                                            |
+  | ------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+  | `opened`      | The project opened in this instance, and nothing else of it is open                                                                |
+  | `dialog`      | After 120 seconds, Bambu Studio is asking something, such as whether to save the project it had open. It is the person's to answer |
+  | `unconfirmed` | Neither, after 120 seconds. Look at `image` and the download folder before trying again                                            |
+
+The project opens as the designer made it, for their printer, plate and filament. The first live download (2026-12-22) opened a P1S project in PLA: slice it for your printer before printing, and check its settings. What its licence allows is the person's to respect: under MakerWorld's Standard Digital File License, a file is for printing, not for sharing. Proven live on 2026-12-22 with Bambu Studio 02.09.02.65: after a yes in the Mac dialog, the file landed in `~/Downloads` and opened in 18 seconds. Selecting another profile by its name (step 4) is tested, not yet proven live.
 
 ## camera
 
