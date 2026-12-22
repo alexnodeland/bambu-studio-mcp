@@ -78,6 +78,54 @@ describe("parseSendDialog", () => {
     expect(d.send?.y).toBeGreaterThan(0.9);
   });
 
+  test("reads a real dialog's weight after its icon, and an AMS HT's slot on the main nozzle", () => {
+    // 2026-12-22: the weight read as "C0 98.54 g" (the spool icon, then the grams), and the chip "HT", its chevron
+    // and "-A" under it read as "HTV" alone. Before this, grams was null and filaments empty, so a send refused.
+    const d = parseSendDialog(fixture("send-dialog-ht"));
+    expect(d).toMatchObject({
+      job: "spool-back",
+      duration: "8h15m",
+      grams: 98.54,
+      printer: "Workshop X2D",
+      plate: "Textured PEI",
+      filaments: [{ nozzle: "main", material: "ABS", slot: "HT" }],
+      notices: [],
+    });
+    expect(unmet(d, { grams: 98.54, slots: ["HT"], materials: ["ABS"] })).toEqual([]);
+  });
+
+  test.each([
+    ["HT-A", [], "HT-A"],
+    ["HTV", [["-A", 0.09, 0.54]], "HT-A"],
+    ["HTY", [["-А", 0.1, 0.545]], "HT-A"],
+    ["HTV", [["-B", 0.3, 0.54]], "HT"],
+    ["HTV", [["-B", 0.09, 0.6]], "HT"],
+    ["HTV", [["A", 0.09, 0.54]], "HT"],
+  ] as Array<[string, Array<[string, number, number]>, string]>)(
+    "an AMS HT chip read as %s, with %j near it, is slot %s",
+    (chip, near, slot) => {
+      const items = [
+        item("Send print job", 0.1, 0.01),
+        item("Main Nozzle", 0.04, 0.44),
+        item("ABS", 0.07, 0.48),
+        item(chip, 0.09, 0.52),
+        ...near.map(([t, x, y]) => item(t, x, y)),
+        item("Timelapse", 0.02, 0.74),
+      ];
+      expect(parseSendDialog(items).filaments).toEqual([{ nozzle: "main", material: "ABS", slot }]);
+    },
+  );
+
+  test("the job's own line is never its weight", () => {
+    const items = [
+      item("Send print job", 0.1, 0.01),
+      item("A 5g", 0.32, 0.1),
+      item("1h", 0.35, 0.13),
+      item("12.5 g", 0.46, 0.13),
+    ];
+    expect(parseSendDialog(items)).toMatchObject({ job: "A 5g", grams: 12.5 });
+  });
+
   test("reads a real X2D dialog whose chip text recognition read as Cyrillic, and its orange note", () => {
     // 2026-12-02: the chip under "Main Nozzle" showed PLA over A3, read as "АЗ~". Before this, filaments came
     // back empty and a send expecting A3 refused.

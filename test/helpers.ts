@@ -14,6 +14,7 @@ export function fixture(
   name:
     | "send-dialog"
     | "send-dialog-a3"
+    | "send-dialog-ht"
     | "device-printing"
     | "device-printing-a3"
     | "device-printing-layer0"

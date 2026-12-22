@@ -59,9 +59,13 @@ export function clean(text: string): string {
 }
 
 const DURATION = /^(?=.*\d)(?:\d+d)?(?:\d+h)?(?:\d+m(?:in)?)?(?:\d+s)?$/;
-const GRAMS = /^(\d+(?:\.\d+)?)\s*g$/;
+// The weight, after the spool icon text recognition may read as a short word of its own ("C0 98.54 g", 2026-12-22).
+const GRAMS = /^(?:\S{1,3}\s+)?(\d+(?:\.\d+)?)\s*g$/;
 const MATERIAL = /^(PLA|PETG|ABS|ASA|TPU|PA|PC|PET|PVA|HIPS|PPS|PPA|BVOH|PE|PP|SUPPORT)(-[A-Z]+)?\b/i;
-const SLOT = /^(?:([A-D][1-4])|(Ext))/;
+// An AMS HT's chip says "HT", its dropdown's chevron (read as V or Y), and the unit's letter wrapped onto a line
+// of its own over the chip's border ("-A"), which text recognition mostly misses (2026-12-22).
+const SLOT = /^(?:([A-D][1-4])|(Ext)|(HT)(?:\s*-\s*([A-H]))?)/;
+const HT_UNIT = /^-\s*([A-H])$/;
 const PLATE = /PEI|Plate|Cool|Engineering|High Temp|Textured|Smooth/i;
 
 /** Lines the Send dialog always shows, which are not problems. */
@@ -104,6 +108,18 @@ function labelled(items: readonly OcrItem[], label: string): OcrItem | undefined
   return items.find((i) => clean(i.t) === label);
 }
 
+/** An AMS HT's slot: "HT-A" when its unit's letter is read, on the chip's line or just under it; else "HT". */
+function htSlot(chip: OcrItem, letter: string | undefined, section: readonly OcrItem[]): string {
+  // Its dash is what tells the letter from a stray one, and clean() drops leading dashes: only the look-alikes go.
+  const latin = (t: string) => t.replace(LOOKALIKE, (c) => LOOKALIKES[c] as string).trim();
+  const under = section.find(
+    (i) => i.y > chip.y && i.y - chip.y < 0.05 && Math.abs(i.x - chip.x) < 0.05 && HT_UNIT.test(latin(i.t)),
+  );
+  const unit =
+    letter ?? (under === undefined ? undefined : (HT_UNIT.exec(latin(under.t)) as RegExpExecArray)[1]);
+  return unit === undefined ? "HT" : `HT-${unit}`;
+}
+
 export function parseSendDialog(items: readonly OcrItem[]): SendDialog {
   if (labelled(items, "Send print job") === undefined) {
     throw new BsmError("DIALOG", "this is not Bambu Studio's Send print job dialog");
@@ -111,7 +127,9 @@ export function parseSendDialog(items: readonly OcrItem[]): SendDialog {
 
   const header = items.filter((i) => i.y < 0.2 && i.x > 0.25);
   const duration = header.find((i) => durationOf(i.t) !== null);
-  const grams = header.find((i) => GRAMS.test(clean(i.t)));
+  // The job's name is the header's top line: never its weight, whatever it is called.
+  const topLine = [...header].sort(byY)[0];
+  const grams = header.find((i) => i !== topLine && GRAMS.test(clean(i.t)));
   const job = header.filter((i) => i !== duration && i !== grams).sort(byY)[0];
 
   const printerLabel = labelled(items, "Printer");
@@ -146,7 +164,7 @@ export function parseSendDialog(items: readonly OcrItem[]): SendDialog {
     filaments.push({
       nozzle: m.x < 0.5 ? "main" : "auxiliary",
       material: (MATERIAL.exec(clean(m.t)) as RegExpExecArray)[0].toUpperCase(),
-      slot: (slot[1] ?? slot[2]) as string,
+      slot: slot[1] ?? slot[2] ?? htSlot(below, slot[4], section),
     });
   }
 
@@ -430,9 +448,9 @@ function sameList(have: readonly string[], want: readonly string[]): boolean {
 }
 
 /** Every expectation the dialog fails, as human-readable lines. Empty when it meets them all. */
-/** An AMS slot's name as the Send dialog's chips give it, and as preview and send take it: "A1" to "D4", or "Ext";
- * any case. */
-export const SLOT_NAME = /^(?:[A-D][1-4]|Ext)$/i;
+/** An AMS slot's name as the Send dialog's chips give it, and as preview and send take it: "A1" to "D4", an AMS
+ * HT's "HT-A" (or "HT" when its unit's letter can't be read), or "Ext"; any case. */
+export const SLOT_NAME = /^(?:[A-D][1-4]|Ext|HT(?:-[A-H])?)$/i;
 /** An AMS slot's name as status gives it, which slot-colour takes: also a lone unit letter, "A", which is how the
  * Device tab names a one-slot AMS HT's slot; any case. */
 export const AMS_SLOT_NAME = /^(?:[A-H][1-4]?|Ext)$/i;
@@ -622,7 +640,7 @@ const SLOT_PITCH = 63;
  * column. The first unit's four slots are named left to right when all four are read. Otherwise by the slot
  * labels above them that were read ("A2", "АЗ"; A1's and A4's sit on icons and weren't), and the spacing they
  * give; a slot that can't be named is left out. A swatch further right than the first unit's four is another
- * unit's, such as the one-slot AMS HT an X2D shows in its auxiliary nozzle's panel: its label isn't read, so it
+ * unit's, such as the one-slot AMS HT an X2D shows in a nozzle's panel: its label isn't read, so it
  * is left out (accessibility names it). Sizes in points are from Bambu Studio 02.09.02.62 on an X2D.
  */
 export function amsSpots(

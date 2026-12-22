@@ -1389,7 +1389,7 @@ export class Studio implements StudioLike {
       throw new BsmError(
         "USAGE",
         `slots must name one AMS slot per filament, such as ["A3"], not ${JSON.stringify(want)}`,
-        'A slot is "A1" to "D4", or "Ext".',
+        'A slot is "A1" to "D4", an AMS HT\'s "HT-A" (or "HT", as the dialog reads it), or "Ext".',
       );
     }
     const at = await this.locate(target);
